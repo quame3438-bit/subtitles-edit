@@ -3453,6 +3453,57 @@ function decodeSubtitleBuffer(buf){
   try{return new TextDecoder("utf-8",{fatal:true}).decode(buf);}catch(_){return new TextDecoder("gb18030").decode(buf);}
 }
 
+// 单文件字幕扩展：完整 SRT + 独立切割数据尾块。
+const CUT_FILE_MARKER="X-SENTENCE-CUTS-V1";
+function cutKeyForCue(cue){return JSON.stringify([subtitleStorageKey(),cue.start,cue.end,cue.text]);}
+function readCueCuts(cue){
+  const key=cutKeyForCue(cue);
+  if(typeof cutState!=="undefined" && cutState && cutState.key===key)
+    return {ends:cutState.ends,overrides:cutState.overrides};
+  try{return JSON.parse(localStorage.getItem("sentence-cuts:"+key)||"null");}catch(e){return null;}
+}
+function exportCutSubtitle(items){
+  const rows=[];
+  const ms=n=>Math.round(n*1000);
+  items.forEach((cue,i)=>{
+    const saved=readCueCuts(cue), ends=Array.isArray(saved)?saved:saved?.ends;
+    if(!Array.isArray(ends)||!ends.length)return;
+    const bounds=[cue.start,...ends,cue.end];
+    const overrides=[];
+    bounds.slice(0,-1).forEach((start,j)=>{
+      const range=saved?.overrides?.[JSON.stringify([start,bounds[j+1]])];
+      if(Array.isArray(range)&&range.length===2)overrides.push([j,ms(range[0]),ms(range[1])]);
+    });
+    rows.push({i,ends:ends.map(ms),overrides});
+  });
+  const text=items.map((s,i)=>`${i+1}\n${fmt(s.start)} --> ${fmt(s.end)}\n${s.text.trim()}\n`).join("\n");
+  return text+"\n"+CUT_FILE_MARKER+"\n"+JSON.stringify(rows)+"\n";
+}
+function extractCutSubtitle(text){
+  const match=text.match(/(?:\r?\n){2}X-SENTENCE-CUTS-V1\r?\n([^\r\n]+)\s*$/);
+  if(!match)return {text,rows:null};
+  const rows=JSON.parse(match[1]);
+  if(!Array.isArray(rows))throw new Error("切割数据格式错误");
+  return {text:text.slice(0,match.index),rows};
+}
+function restoreImportedCuts(items,rows){
+  if(rows===null)return;
+  const byIndex=new Map(rows.filter(r=>r&&Number.isInteger(r.i)).map(r=>[r.i,r]));
+  items.forEach((cue,i)=>{
+    const r=byIndex.get(i), key="sentence-cuts:"+cutKeyForCue(cue);
+    const ends=Array.isArray(r?.ends)?[...new Set(r.ends.filter(Number.isSafeInteger).map(n=>n/1000).filter(n=>n>cue.start&&n<cue.end))].sort((a,b)=>a-b):[];
+    if(!ends.length){localStorage.removeItem(key);return;}
+    const bounds=[cue.start,...ends,cue.end],overrides={};
+    if(Array.isArray(r.overrides))for(const entry of r.overrides){
+      if(!Array.isArray(entry))continue;
+      const [j,a,b]=entry;
+      if(Number.isInteger(j)&&j>=0&&j<bounds.length-1&&Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&b>a)
+        overrides[JSON.stringify([bounds[j],bounds[j+1]])]=[a/1000,b/1000];
+    }
+    localStorage.setItem(key,JSON.stringify({ends,overrides}));
+  });
+}
+
 function parseSubs(text){
   if(/^\s*\[Events\]/im.test(text))return parseAssSubs(text);
   let t=text.replace(/^\uFEFF/,"").replace(/\r/g,"").trim();
@@ -3481,11 +3532,13 @@ $("#srtFile").onchange=async function(e){
   try{
     const buf=await f.arrayBuffer();
     let text=decodeSubtitleBuffer(buf);
-    let parsed=parseSubs(text);
+    let imported=extractCutSubtitle(text);
+    let parsed=parseSubs(imported.text);
     if(!parsed.length){
       try{
         text=new TextDecoder("gb18030").decode(buf);
-        parsed=parseSubs(text);
+        imported=extractCutSubtitle(text);
+        parsed=parseSubs(imported.text);
       }catch(_){}
     }
     if(!parsed.length){
@@ -3494,6 +3547,10 @@ $("#srtFile").onchange=async function(e){
       e.target.value="";
       return;
     }
+    restoreImportedCuts(parsed,imported.rows);
+    ++subRestoreToken;
+    if(typeof cancelSentencePlay==="function")cancelSentencePlay();
+    cutState.key=null;
     subs=parsed;
     current=0;
     currentSubtitleName=f.name;
@@ -4921,7 +4978,7 @@ $("#aiListeningList").addEventListener("dblclick",function(e){const row=e.target
 $("#exportSubtitleBelow").onclick=()=>$("#exportBtn").click();
 $("#exportBtn").onclick=function(){
   if(!subs.length){alert("没有字幕");return}
-  const text=subs.map((s,i)=>`${i+1}\n${fmt(s.start)} --> ${fmt(s.end)}\n${s.text.trim()}\n`).join("\n");
+  const text=exportCutSubtitle(subs);
   const blob=new Blob([text],{type:"application/x-subrip;charset=utf-8"});
   const url=URL.createObjectURL(blob);
   const a=document.createElement("a");
@@ -5035,7 +5092,7 @@ renderAll();
 var cutState={key:null,ends:[],overrides:{},target:null,selected:new Set(),run:null};
 function sentenceCutKey(){
   const cue=subs[current];
-  return cue ? JSON.stringify([subtitleStorageKey(),cue.start,cue.end,cue.text]) : "";
+  return cue ? cutKeyForCue(cue) : "";
 }
 
 function sentenceCutParts(){
