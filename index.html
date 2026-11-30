@@ -189,7 +189,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 #cueTimeCard .cue-time-three .cue-time-pair button{padding:4px 0}
 #cueTogglePlay{height:100%;min-height:34px;padding:4px 2px;background:#eee;color:#222;font-size:13px}
 #cueTimeTarget{margin:0 0 4px}
-#sentenceCutCard .controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:0}
+#sentenceCutCard .controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:0}
 #sentenceCutCard .controls button,#sentenceCutNumbers button{min-width:0;padding:6px 2px}
 #sentenceCutNumbers{display:grid;gap:4px;overflow-x:auto;padding:3px 2px}
 #sentenceCutNumbers:empty{display:none}
@@ -343,6 +343,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 <div class="card" id="sentenceCutCard">
   <b>本句切割</b>
   <div class="controls">
+    <button class="secondary" id="autoPhraseCut">语流切割</button>
     <button class="secondary needsPlayer" id="addSentenceCut">分割</button>
     <button class="secondary needsPlayer" id="playSelectedCutParts">播放选中</button>
     <button class="secondary" id="deleteSentenceCuts">删除</button>
@@ -517,6 +518,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
     <button type="button" class="secondary" id="undoCueEdit">撤销</button>
   </div>
   <div id="cueEditStatus" class="status" aria-live="polite"></div>
+  <div style="margin-top:5px"><select id="phraseAdjustMode" aria-label="小段文字调整对象" style="padding:5px;text-align:center"><option value="sync">中英同步</option><option value="en">仅英文</option><option value="zh">仅中文</option></select></div>
   <div class="cue-word-controls"><button type="button" class="secondary" id="absorbPrevWord">← 吸收上一句词</button><button type="button" class="secondary" id="undoWordChange">撤销</button><button type="button" class="secondary" id="absorbNextWord">吸收下一句词 →</button></div>
   <div class="cue-shift-controls"><button type="button" class="secondary" id="cueShiftEarlier">句首 −</button><select id="cueShiftMs" aria-label="每次移动的英文单词数"></select><button type="button" class="secondary" id="cueShiftLater">句末 −</button></div>
   <div id="cueShiftStatus" class="status" aria-live="polite"></div>
@@ -3459,7 +3461,7 @@ function cutKeyForCue(cue){return JSON.stringify([subtitleStorageKey(),cue.start
 function readCueCuts(cue){
   const key=cutKeyForCue(cue);
   if(typeof cutState!=="undefined" && cutState && cutState.key===key)
-    return {ends:cutState.ends,overrides:cutState.overrides};
+    return {ends:cutState.ends,overrides:cutState.overrides,phrases:cutState.phrases};
   try{return JSON.parse(localStorage.getItem("sentence-cuts:"+key)||"null");}catch(e){return null;}
 }
 function exportCutSubtitle(items){
@@ -3474,7 +3476,7 @@ function exportCutSubtitle(items){
       const range=saved?.overrides?.[JSON.stringify([start,bounds[j+1]])];
       if(Array.isArray(range)&&range.length===2)overrides.push([j,ms(range[0]),ms(range[1])]);
     });
-    rows.push({i,ends:ends.map(ms),overrides});
+    rows.push({i,ends:ends.map(ms),overrides,phrases:saved?.phrases||[]});
   });
   const text=items.map((s,i)=>`${i+1}\n${fmt(s.start)} --> ${fmt(s.end)}\n${s.text.trim()}\n`).join("\n");
   return text+"\n"+CUT_FILE_MARKER+"\n"+JSON.stringify(rows)+"\n";
@@ -3500,7 +3502,7 @@ function restoreImportedCuts(items,rows){
       if(Number.isInteger(j)&&j>=0&&j<bounds.length-1&&Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&b>a)
         overrides[JSON.stringify([bounds[j],bounds[j+1]])]=[a/1000,b/1000];
     }
-    localStorage.setItem(key,JSON.stringify({ends,overrides}));
+    localStorage.setItem(key,JSON.stringify({ends,overrides,phrases:Array.isArray(r.phrases)&&r.phrases.length===ends.length+1?r.phrases:[]}));
   });
 }
 
@@ -3754,6 +3756,10 @@ function englishLineInfo(cue){
   return {lines,idx};
 }
 function transferWords(sourceIndex,targetIndex,fromEnd,toStart,count){
+  if(activePhraseTarget()){
+    const i=cutState.target;
+    return transferPhraseWords(i+sourceIndex-current,i+targetIndex-current,fromEnd,toStart,count);
+  }
   const status=document.getElementById("cueShiftStatus");
   if(!subs[sourceIndex]||!subs[targetIndex]){status.textContent="没有相邻字幕可调整";return;}
   const source=subs[sourceIndex],target=subs[targetIndex];
@@ -3783,6 +3789,7 @@ document.getElementById("absorbPrevWord").addEventListener("click",()=>transferW
 document.getElementById("absorbNextWord").addEventListener("click",()=>transferWords(current+1,current,false,false,1));
 document.getElementById("undoWordChange").addEventListener("click",()=>{
   const status=document.getElementById("cueShiftStatus");
+  if(activePhraseTarget()){undoPhraseEdit();return;}
   status.textContent=restoreCueUndo()?"已撤销上一次修改（文字或时间）":"没有可以撤销的操作";
 });
 // Merge only the selected cue into its immediate neighbor. Never cascade or alter timestamps.
@@ -4216,11 +4223,13 @@ function rememberCueEditUndo(){
   if(cueEditUndoStack.length>20)cueEditUndoStack.shift();
 }
 $("#finishCueEdit").addEventListener("click",()=>{
+  if(activePhraseTarget()){saveSentenceCuts();cueEditMessage("已保存小段调整，完整字幕不变");return;}
   saveSubtitlesNow();
   cueEditUndoStack.length=0;
   cueEditMessage("已完成编辑并保存字幕");
 });
 $("#undoCueEdit").addEventListener("click",()=>{
+  if(activePhraseTarget()){undoPhraseEdit();return;}
   const prior=cueEditUndoStack.pop();
   if(!prior){cueEditMessage("没有可撤销的分割或合并操作");return;}
   cancelSentencePlay();pause();
@@ -4291,6 +4300,7 @@ function automaticCueCut(text,target,pauses){
 }
 
 function splitCueAtCurrent(){
+  if(activePhraseTarget()){editPhraseStructure(false);return;}
   if(!subs.length||!subs[current]){cueEditMessage("请先导入字幕");return;}
   const i=current,old=subs[i];
   const duration=Number(old.end)-Number(old.start);
@@ -4339,6 +4349,7 @@ function commitCueSplit(i,old,cutTime,left,right,keepFull){
   cueEditMessage(`第 ${i+1} 句已分成两句，分割时间 ${fmt(time)}${keepFull?"；找不到合适的文字切点，两段保留全文":""}；可点「撤销」恢复`);
 }
 function mergeCueWithNext(){
+  if(activePhraseTarget()){editPhraseStructure(true);return;}
   if(!subs.length||!subs[current]){cueEditMessage("请先导入字幕");return;}
   if(current>=subs.length-1){cueEditMessage("已经是最后一句，没有下一句可以合并");return;}
   const i=current,a=subs[i],b=subs[i+1];
@@ -5089,7 +5100,7 @@ renderAll();
 })();
 
 
-var cutState={key:null,ends:[],overrides:{},target:null,selected:new Set(),run:null};
+var cutState={key:null,phrases:[],ends:[],overrides:{},target:null,selected:new Set(),run:null};
 function sentenceCutKey(){
   const cue=subs[current];
   return cue ? cutKeyForCue(cue) : "";
@@ -5114,22 +5125,25 @@ function renderSentenceCuts(){
     cutState.selected.clear();
     cutState.target=null;
     cutState.ends=[];
+    cutState.phrases=[];
     cutState.overrides={};
     $("#cueTimeStatus").textContent="";
     try{
       const saved=key ? JSON.parse(localStorage.getItem("sentence-cuts:"+key)||"[]") : [];
       cutState.ends=Array.isArray(saved) ? saved : Array.isArray(saved?.ends) ? saved.ends : [];
       cutState.overrides=saved?.overrides||{};
+      cutState.phrases=Array.isArray(saved?.phrases)?saved.phrases:[];
     }catch{}
     $("#sentenceCutStatus").textContent="播放到切点时点「分割」";
   }
   const cue=subs[current];
+  $("#phraseAdjustMode").disabled=!activePhraseTarget();
   cutState.ends=cutState.ends.filter(time=>cue && time>cue.start && time<cue.end);
   const partCount=cutState.ends.length ? cutState.ends.length+1 : 0;
   const row=$("#sentenceCutNumbers");
   row.replaceChildren();
   row.style.gridTemplateColumns=partCount
-    ? `repeat(${partCount}, minmax(36px, 1fr))`
+    ? (cutState.phrases.length===partCount ? `repeat(${Math.min(partCount,2)}, minmax(0,1fr))` : `repeat(${partCount}, minmax(36px, 1fr))`)
     : "";
   for(let index=0;index<partCount;index++){
     const button=document.createElement("button");
@@ -5137,7 +5151,8 @@ function renderSentenceCuts(){
     button.className="secondary";
     button.style.minWidth="0";
     button.style.paddingInline="0";
-    button.textContent=String(index+1);
+    button.textContent=String(index+1)+(cutState.phrases.length===partCount?" · "+cutState.phrases[index]:"");
+    button.style.whiteSpace="pre-line"; button.style.overflowWrap="anywhere";
     button.setAttribute("aria-pressed",String(cutState.selected.has(index)));
     if(cutState.target===index)button.setAttribute("data-time-target","");
     button.onclick=()=>{
@@ -5163,7 +5178,7 @@ function saveSentenceCuts(){
     const key="sentence-cuts:"+cutState.key;
     const overrides=Object.fromEntries(sentenceCutParts().filter(part=>cutState.overrides[part.key]).map(part=>[part.key,cutState.overrides[part.key]]));
     cutState.overrides=overrides;
-    if(cutState.ends.length)localStorage.setItem(key,JSON.stringify({ends:cutState.ends,overrides}));
+    if(cutState.ends.length)localStorage.setItem(key,JSON.stringify({ends:cutState.ends,overrides,phrases:cutState.phrases}));
     else localStorage.removeItem(key);
   }catch{
     $("#sentenceCutStatus").textContent="切点已更新，本次浏览器无法保存";
@@ -5311,6 +5326,10 @@ $("#addSentenceCut").onclick=()=>{
   updatePlayCurrentButtonState();
   cutState.selected.clear();
   const split=Math.round(time*1000)/1000;
+  if(cutState.phrases.length===parts.length){
+    const originalPhrase=cutState.phrases[index], phrase=phraseEnglish(originalPhrase), pos=automaticCueCut(phrase,(split-part.baseStart)/(part.baseEnd-part.baseStart),cuePauses(phrase));
+    cutState.phrases.splice(index,1, ...alignPhraseChinese([pos?phrase.slice(0,pos).trim():phrase,pos?phrase.slice(pos).trim():""],phraseChinese(originalPhrase)));
+  }
   cutState.ends.splice(index,0,split);
   if(cutState.overrides[part.key]){
     cutState.overrides[JSON.stringify([part.baseStart,split])]=[part.start,split];
@@ -5321,6 +5340,62 @@ $("#addSentenceCut").onclick=()=>{
   $("#sentenceCutStatus").textContent="已分成 "+(cutState.ends.length+1)+" 段";
   saveSentenceCuts();
 };
+
+function englishFlowPhrases(text){
+  const english=String(text).split(/\r?\n/).filter(l=>/[A-Za-z]/.test(l)&&!/\p{Script=Han}/u.test(l)).join(' ').trim();
+  const words=english.split(/\s+/).filter(Boolean), out=[]; let group=[];
+  const clean=w=>(w||'').toLowerCase().replace(/[^a-z']/g,'');
+  const starters=new Set('to of in on at for from with by about into over under after before because although while when if which who that but and or'.split(' '));
+  const weak=new Set('a an the my your his her its our their this these those very not will would can could should have has had is are was were am to of in on at for from with by and or'.split(' '));
+  for(let i=0;i<words.length;i++){
+    const w=clean(words[i]), prev=clean(words[i-1]);
+    const boundary=group.length>=2 && (/[,:;.!?]$/.test(words[i-1]||'') || (starters.has(w)&&!weak.has(prev)&&words.length-i>=2&&(!['and','or'].includes(w)||group.length>=5)) || (group.length>=6&&!weak.has(prev)&&words.length-i>=2));
+    if(boundary){out.push(group.join(' '));group=[];}
+    group.push(words[i]);
+  }
+  if(group.length)out.push(group.join(' '));return out;
+}
+// Local alignment: preserve the supplied Chinese verbatim, using lexical anchors and punctuation.
+function phraseEnglish(p){return String(p).split('\n')[0];}
+function phraseChinese(p){return String(p).split('\n').slice(1).join('\n');}
+function bilingualPhrase(e,c){return c?e+'\n'+c:e;}
+function alignPhraseChinese(phrases, chinese){
+  if(!chinese)return phrases;
+  const lex={orderly:'有序|井然',defined:'明确|规定',process:'流程|过程|程序',notify:'通知|告知',government:'政府',us:'美国',intent:'意图|意愿|打算',depart:'离开|离境|出境',country:'国家|该国|本国',want:'想|希望',go:'去|走',home:'家',today:'今天',tomorrow:'明天',because:'因为',but:'但是|不过',if:'如果',when:'当|时候',people:'人|民众',work:'工作',know:'知道|了解',time:'时间',good:'好',need:'需要',help:'帮助',make:'制作|使|做',take:'拿|带|采取',look:'看',say:'说',think:'认为|想',after:'之后|以后',before:'之前|以前'};
+  const chars=Array.from(chinese), n=chars.length, k=phrases.length;
+  if(n<k)return phrases.map((e,i)=>bilingualPhrase(e,chars[i]||''));
+  const weights=phrases.map(e=>Math.max(1,e.replace(/[^a-z]/gi,'').length)), total=weights.reduce((a,b)=>a+b,0);
+  const boundaries=new Set([0,n]);try{for(const x of new Intl.Segmenter('zh',{granularity:'word'}).segment(chinese))boundaries.add(Array.from(chinese.slice(0,x.index)).length);}catch{}
+  const dp=Array.from({length:k+1},()=>Array(n+1).fill(-Infinity)), back=Array.from({length:k+1},()=>Array(n+1).fill(-1));dp[0][0]=0;
+  const anchors=phrases.map(e=>e.toLowerCase().match(/[a-z]+/g)?.flatMap(w=>lex[w]?lex[w].split('|'):[])||[]);
+  for(let i=1;i<=k;i++)for(let b=i;b<=n-(k-i);b++)for(let a=i-1;a<b;a++){
+    if(!Number.isFinite(dp[i-1][a]))continue;
+    const chunk=chars.slice(a,b).join(''), expected=n*weights[i-1]/total;
+    let score=-Math.abs(b-a-expected)*0.65+(boundaries.has(b)?1:0)+(/[，。！？；、：,.!?;:]$/.test(chunk)?3:0);
+    for(const term of anchors[i-1])if(chunk.includes(term))score+=8;
+    for(let j=0;j<k;j++)if(j!==i-1)for(const term of anchors[j])if(chunk.includes(term)&&!anchors[i-1].includes(term))score-=3;
+    if(dp[i-1][a]+score>dp[i][b]){dp[i][b]=dp[i-1][a]+score;back[i][b]=a;}
+  }
+  let b=n;const out=[];for(let i=k;i>0;i--){const a=back[i][b];out.unshift(bilingualPhrase(phrases[i-1],chars.slice(a,b).join('')));b=a;}return out;
+}
+function suppliedChinese(text){return String(text).split(/\r?\n/).filter(l=>/\p{Script=Han}/u.test(l)).join('\n').trim();}
+$("#autoPhraseCut").onclick=()=>{
+  renderSentenceCuts(); const cue=subs[current], status=$("#sentenceCutStatus");
+  if(!cue){status.textContent="请先导入并选择字幕";return;}
+  const phrases=englishFlowPhrases(cue.text);
+  if(phrases.length<2){status.textContent="本句较短或没有可识别的英文语流，无需自动切割";return;}
+  if(cutState.ends.length&&!confirm("重新语流切割将替换本句已有切点和微调，继续？"))return;
+  const duration=cue.end-cue.start;
+  if(duration<phrases.length*0.08){status.textContent="本句时间太短";return;}
+  const weights=phrases.map(p=>Math.max(1,p.replace(/[^a-z]/gi,'').length));
+  const total=weights.reduce((a,b)=>a+b,0);let elapsed=0;
+  const ends=weights.slice(0,-1).map(w=>{elapsed+=w;return Math.round((cue.start+duration*elapsed/total)*1000)/1000;});
+  if(ends.some((t,i)=>t<=(i?ends[i-1]:cue.start)||t>=cue.end)){status.textContent="无法生成有效切点";return;}
+  cancelSentencePlay();if(playerReady)pause();
+  phraseUndoByKey.delete(cutState.key);cutState.ends=ends;cutState.phrases=alignPhraseChinese(phrases,suppliedChinese(cue.text));cutState.overrides={};cutState.selected.clear();cutState.target=null;
+  saveSentenceCuts();status.textContent=`已按语流分成 ${phrases.length} 段；时间为估算，可选中小段微调。`;
+};
+
 function requestSelectedCutPlayback(){
   renderSentenceCuts();
   if(!cutState.selected.size){
@@ -5351,6 +5426,8 @@ $("#playSelectedCutParts").onclick=()=>{
 };
 $("#deleteSentenceCuts").onclick=()=>{
   if(cutState.run){cancelSentencePlay();pause();}
+  phraseUndoByKey.delete(cutState.key);
+  cutState.phrases=[];
   cutState.ends=cutState.selected.size
     ? cutState.ends.filter((_,index)=>!cutState.selected.has(index) &&
       !(index===cutState.ends.length-1 && cutState.selected.has(index+1))) : [];
@@ -5360,6 +5437,70 @@ $("#deleteSentenceCuts").onclick=()=>{
   $("#sentenceCutStatus").textContent="已删除切点";
   saveSentenceCuts();
 };
+var phraseUndoByKey=new Map();
+function activePhraseTarget(){
+  return cutState.key===sentenceCutKey() && cutState.target!==null && cutState.selected.has(cutState.target) && cutState.ends.length>0;
+}
+function ensurePhraseText(){
+  if(cutState.phrases.length===cutState.ends.length+1)return;
+  const words=englishFlowPhrases(subs[current].text).join(' ').split(/\s+/).filter(Boolean);
+  const parts=sentenceCutParts(), cue=subs[current];
+  let last=0;
+  cutState.phrases=parts.map((part,i)=>{const end=i===parts.length-1?words.length:Math.max(last,Math.min(words.length,Math.round(words.length*(part.baseEnd-cue.start)/(cue.end-cue.start))));const text=words.slice(last,end).join(' ');last=end;return text;});
+  cutState.phrases=alignPhraseChinese(cutState.phrases,suppliedChinese(cue.text));
+}
+function rememberPhraseEdit(){
+  const stack=phraseUndoByKey.get(cutState.key)||[];
+  stack.push(JSON.stringify({ends:cutState.ends,phrases:cutState.phrases,overrides:cutState.overrides,target:cutState.target}));
+  if(stack.length>50)stack.shift();phraseUndoByKey.set(cutState.key,stack);
+}
+function phraseMessage(msg){$("#cueShiftStatus").textContent=msg;cueEditMessage(msg);}
+function undoPhraseEdit(){
+  const stack=phraseUndoByKey.get(cutState.key), raw=stack?.pop();
+  if(!raw){phraseMessage("没有可撤销的小段调整");return;}
+  cancelSentencePlay();if(playerReady)pause();
+  const old=JSON.parse(raw);Object.assign(cutState,old);cutState.selected=new Set([old.target]);saveSentenceCuts();phraseMessage("已撤销小段调整");
+}
+function chineseMoveUnits(text){
+  if(!text)return [];
+  try{return Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(text),x=>x.segment);}catch(e){return Array.from(text);}
+}
+function transferPhraseWords(a,b,fromEnd,toStart,count){
+  const n=cutState.ends.length+1;
+  if(a<0||b<0||a>=n||b>=n){phraseMessage("没有相邻小段可调整");return;}
+  ensurePhraseText();
+  const mode=$("#phraseAdjustMode").value;
+  const ca=phraseChinese(cutState.phrases[a]),cb=phraseChinese(cutState.phrases[b]);
+  if(mode==='zh'){
+    const units=chineseMoveUnits(ca);
+    if(!units.length){phraseMessage("来源小段没有中文");return;}
+    rememberPhraseEdit();
+    const k=Math.min(units.length,Math.max(1,Number(count)||1));
+    const moved=(fromEnd?units.splice(-k):units.splice(0,k)).join('');
+    cutState.phrases[a]=bilingualPhrase(phraseEnglish(cutState.phrases[a]),units.join(''));
+    cutState.phrases[b]=bilingualPhrase(phraseEnglish(cutState.phrases[b]),toStart?moved+cb:cb+moved);
+    saveSentenceCuts();phraseMessage("已移动中文；英文、完整字幕和时间不变");return;
+  }
+  const words=phraseEnglish(cutState.phrases[a]).split(/\s+/).filter(Boolean), dest=phraseEnglish(cutState.phrases[b]).split(/\s+/).filter(Boolean);
+  if(!words.length){phraseMessage("来源小段没有单词");return;}
+  rememberPhraseEdit();const k=Math.min(words.length,Math.max(1,Number(count)||1));const moved=fromEnd?words.splice(-k):words.splice(0,k);
+  const lo=Math.min(a,b),hi=Math.max(a,b), zh=phraseChinese(cutState.phrases[lo])+phraseChinese(cutState.phrases[hi]); const enA=words.join(' '),enB=(toStart?[...moved,...dest]:[...dest,...moved]).join(' '); if(mode==='en'){
+    cutState.phrases[a]=bilingualPhrase(enA,ca);cutState.phrases[b]=bilingualPhrase(enB,cb);
+    saveSentenceCuts();phraseMessage("已移动英文；中文、完整字幕和时间不变");return;
+  } const aligned=alignPhraseChinese(a===lo?[enA,enB]:[enB,enA],zh);cutState.phrases[lo]=aligned[0];cutState.phrases[hi]=aligned[1];
+  saveSentenceCuts();phraseMessage("已移动 "+k+" 词；完整字幕和时间不变");
+}
+function editPhraseStructure(merge){
+  const i=cutState.target, parts=sentenceCutParts(), part=parts[i];
+  if(merge&&i===parts.length-1){phraseMessage("没有下一小段");return;}
+  if(!merge&&part.baseEnd-part.baseStart<0.16){phraseMessage("小段太短");return;}
+  ensurePhraseText();const words=phraseEnglish(cutState.phrases[i]).split(/\s+/).filter(Boolean);
+  if(!merge&&words.length<2){phraseMessage("至少需要两个单词");return;}
+  rememberPhraseEdit();cancelSentencePlay();if(playerReady)pause();
+  if(merge){const next=parts[i+1];cutState.phrases.splice(i,2,bilingualPhrase([phraseEnglish(cutState.phrases[i]),phraseEnglish(cutState.phrases[i+1])].filter(Boolean).join(' '),phraseChinese(cutState.phrases[i])+phraseChinese(cutState.phrases[i+1])));cutState.ends.splice(i,1);cutState.overrides[JSON.stringify([part.baseStart,next.baseEnd])]=[part.start,next.end];}
+  else{const k=Math.ceil(words.length/2), t=Math.round((part.baseStart+(part.baseEnd-part.baseStart)*k/words.length)*1000)/1000;cutState.phrases.splice(i,1,...alignPhraseChinese([words.slice(0,k).join(' '),words.slice(k).join(' ')],phraseChinese(cutState.phrases[i])));cutState.ends.splice(i,0,t);}
+  cutState.target=i;cutState.selected=new Set([i]);saveSentenceCuts();phraseMessage("已调整小段结构，完整字幕不变");
+}
 renderSentenceCuts();
 </script>
 
