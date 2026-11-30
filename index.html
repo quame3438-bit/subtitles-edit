@@ -5465,16 +5465,12 @@ $("#matchChinese").onclick=async()=>{
     return Array.isArray(arr)&&arr.length===n&&arr.every(x=>typeof x==='string'&&/[\u3400-\u9fff]/.test(x)&&!/^\s*\d+[.、:：)]/.test(x))?arr.map(x=>x.trim()):null;
   }
   try{
-    const prompt='结合上下文，逐段翻译成中文。保持编号、分段和顺序，不合并、不拆分。只返回编号及中文译文，每段一行。\n'+english.map((x,i)=>`${i+1}. ${x}`).join('\n');
-    let raw=await request(prompt), translated=parse(raw,english.length);
-    if(!translated){
-      translated=[];
-      for(let i=0;i<english.length;i++){
-        if(snapshot()!==before)throw Error('字幕已变化，请重新匹配');
-        status.textContent=`整句格式不符，自动逐段翻译 ${i+1}/${english.length}…`;
-        const t=await request('Translate the following text into Chinese. Output only the translation, without explanation.\n\n'+english[i]);
-        const one=parse(t,1);if(!one)throw Error(`第 ${i+1} 段返回格式不符`);translated.push(one[0]);
-      }
+    const translated=[];
+    for(let i=0;i<english.length;i++){
+      if(snapshot()!==before)throw Error('字幕已变化，请重新匹配');
+      status.textContent=`独立翻译 ${i+1}/${english.length}…`;
+      const t=await request('仅将下面这一段英文独立直译为简体中文。尽量保持英文原有词序和语义顺序，逐个语块对应，不补充省略的主语或宾语，不推测上下文，不改写、不润色、不合并、不拆分。即使原文不完整也保留片段形式。只输出一行中文译文，不加编号或解释。\n\n'+english[i]);
+      const one=parse(t,1);if(!one)throw Error(`第 ${i+1} 段返回格式不符`);translated.push(one[0]);
     }
     if(snapshot()!==before)throw Error('字幕已变化，请重新匹配');
     rememberPhraseEdit();cutState.phrases=english.map((e,i)=>bilingualPhrase(e,translated[i]));saveSentenceCuts();status.textContent='中文匹配完成，英文及时间不变';
