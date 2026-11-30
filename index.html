@@ -344,10 +344,12 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
   <b>本句切割</b>
   <div class="controls">
     <button class="secondary" id="autoPhraseCut">语流切割</button>
+    <button class="secondary" id="matchChinese">中文匹配</button>
     <button class="secondary needsPlayer" id="addSentenceCut">分割</button>
     <button class="secondary needsPlayer" id="playSelectedCutParts">播放选中</button>
     <button class="secondary" id="deleteSentenceCuts">删除</button>
   </div>
+  <details style="margin:4px 0"><summary>腾讯云设置</summary><input id="matchChineseKey" type="password" autocomplete="off" placeholder="原腾讯云 API Key" style="width:100%;box-sizing:border-box"><small>密钥仅在本次页面使用；中文匹配需要联网。</small></details>
   <div id="sentenceCutNumbers"></div>
   <div id="sentenceCutStatus" class="status" aria-live="polite"></div>
 </div>
@@ -5394,6 +5396,31 @@ $("#autoPhraseCut").onclick=()=>{
   cancelSentencePlay();if(playerReady)pause();
   phraseUndoByKey.delete(cutState.key);cutState.ends=ends;cutState.phrases=alignPhraseChinese(phrases,suppliedChinese(cue.text));cutState.overrides={};cutState.selected.clear();cutState.target=null;
   saveSentenceCuts();status.textContent=`已按语流分成 ${phrases.length} 段；时间为估算，可选中小段微调。`;
+};
+
+
+$("#matchChinese").onclick=async()=>{
+  renderSentenceCuts();
+  const button=$("#matchChinese"), status=$("#sentenceCutStatus"), input=$("#matchChineseKey");
+  if(!cutState.ends.length || cutState.phrases.length!==cutState.ends.length+1){status.textContent="请先进行语流切割";return;}
+  const key=input.value.trim();if(!key){input.closest('details').open=true;input.focus();status.textContent="请输入原腾讯云 API Key";return;}
+  const english=cutState.phrases.map(phraseEnglish);
+  if(english.some(x=>!x.trim())){status.textContent="存在空英文小段，请先调整";return;}
+  const snapshot=()=>JSON.stringify([sentenceCutKey(),cutState.ends,cutState.phrases,cutState.overrides,subs[current]?.text]);
+  const before=snapshot();button.disabled=true;button.textContent="匹配中…";status.textContent="正在请求腾讯云…";
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),35000);
+  try{
+    const prompt='结合上下文，逐段翻译成中文。保持编号、分段和顺序，不合并、不拆分。只返回编号及中文译文，每段一行。\n'+english.map((x,i)=>`${i+1}. ${x}`).join('\n');
+    const response=await fetch('https://braarnzywbodyfdclodc.supabase.co/functions/v1/subtitle-translate',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:'hy-mt2-plus',messages:[{role:'user',content:prompt}],temperature:0}),signal:controller.signal});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const data=await response.json(), raw=data.choices?.[0]?.message?.content?.trim();if(!raw)throw Error('没有返回译文');
+    let lines=raw.replace(/^```(?:json|text)?\s*/i,'').replace(/\s*```$/,'').trim().split(/\r?\n/).filter(x=>x.trim());
+    const numbered=lines.map(x=>x.match(/^\s*(\d+)\s*[.．、:：)）]\s*(.+)$/));
+    if(lines.length!==english.length||numbered.some((m,i)=>!m||Number(m[1])!==i+1||!/[\u3400-\u9fff]/.test(m[2])))throw Error('返回分段格式不符');
+    if(snapshot()!==before)throw Error('字幕已变化，请重新匹配');
+    rememberPhraseEdit();cutState.phrases=english.map((e,i)=>bilingualPhrase(e,numbered[i][2].trim()));saveSentenceCuts();status.textContent='中文匹配完成，英文及时间不变';
+  }catch(e){status.textContent='中文匹配失败：'+(e.name==='AbortError'?'请求超时':e.message)+'；原数据未覆盖';}
+  finally{clearTimeout(timer);button.disabled=false;button.textContent='中文匹配';}
 };
 
 function requestSelectedCutPlayback(){
