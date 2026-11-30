@@ -514,7 +514,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
   <b>字幕调整</b>
   <div class="cue-edit-grid">
     <button type="button" class="secondary" id="splitCurrentCue">分割（Q）</button>
-    <button type="button" class="secondary" id="mergeNextCue">与下一句合并（W）</button>
+    <button type="button" class="secondary" id="mergeNextCue">与下一句/段合并（W）</button>
 
     <button type="button" class="secondary" id="finishCueEdit">完成</button>
     <button type="button" class="secondary" id="undoCueEdit">撤销</button>
@@ -4351,7 +4351,10 @@ function commitCueSplit(i,old,cutTime,left,right,keepFull){
   cueEditMessage(`第 ${i+1} 句已分成两句，分割时间 ${fmt(time)}${keepFull?"；找不到合适的文字切点，两段保留全文":""}；可点「撤销」恢复`);
 }
 function mergeCueWithNext(){
-  if(activePhraseTarget()){editPhraseStructure(true);return;}
+  if(cutState.key===sentenceCutKey() && cutState.selected.size){
+    if(!activePhraseTarget()){cueEditMessage("没有下一小段可以合并");return;}
+    editPhraseStructure(true);return;
+  }
   if(!subs.length||!subs[current]){cueEditMessage("请先导入字幕");return;}
   if(current>=subs.length-1){cueEditMessage("已经是最后一句，没有下一句可以合并");return;}
   const i=current,a=subs[i],b=subs[i+1];
@@ -5170,7 +5173,7 @@ function renderSentenceCuts(){
     };
     row.append(button);
   }
-  $("#deleteSentenceCuts").disabled=!cutState.ends.length;
+  $("#deleteSentenceCuts").disabled=!activePhraseTarget();
   syncTimeEditor(true);
   updatePlayCurrentButtonState();
 }
@@ -5452,16 +5455,23 @@ $("#playSelectedCutParts").onclick=()=>{
   updateCutPlaybackButton();
 };
 $("#deleteSentenceCuts").onclick=()=>{
-  if(cutState.run){cancelSentencePlay();pause();}
-  phraseUndoByKey.delete(cutState.key);
-  cutState.phrases=[];
-  cutState.ends=cutState.selected.size
-    ? cutState.ends.filter((_,index)=>!cutState.selected.has(index) &&
-      !(index===cutState.ends.length-1 && cutState.selected.has(index+1))) : [];
-  cutState.selected.clear();
-  cutState.target=null;
+  if(!activePhraseTarget()){$("#sentenceCutStatus").textContent="请先选中要删除的小段";return;}
+  const i=cutState.target, parts=sentenceCutParts();
+  const lo=i===parts.length-1?i-1:i, hi=lo+1;
+  const left=parts[lo], right=parts[hi];
+  rememberPhraseEdit();
+  cancelSentencePlay();if(playerReady)pause();
+  if(cutState.phrases.length===parts.length){
+    const a=cutState.phrases[lo], b=cutState.phrases[hi];
+    cutState.phrases.splice(lo,2,bilingualPhrase([phraseEnglish(a),phraseEnglish(b)].filter(Boolean).join(' '),phraseChinese(a)+phraseChinese(b)));
+  }
+  cutState.ends.splice(lo,1);
+  cutState.overrides[JSON.stringify([left.baseStart,right.baseEnd])]=[left.start,right.end];
+  cutState.selected.clear();cutState.target=null;
+  if(cutState.ends.length){cutState.target=lo;cutState.selected.add(lo);}
+  else{cutState.phrases=[];cutState.overrides={};}
   $("#cueTimeStatus").textContent="";
-  $("#sentenceCutStatus").textContent="已删除切点";
+  $("#sentenceCutStatus").textContent="已删除选中小段的切点，文字已并入相邻段";
   saveSentenceCuts();
 };
 var phraseUndoByKey=new Map();
@@ -5526,7 +5536,7 @@ function editPhraseStructure(merge){
   rememberPhraseEdit();cancelSentencePlay();if(playerReady)pause();
   if(merge){const next=parts[i+1];cutState.phrases.splice(i,2,bilingualPhrase([phraseEnglish(cutState.phrases[i]),phraseEnglish(cutState.phrases[i+1])].filter(Boolean).join(' '),phraseChinese(cutState.phrases[i])+phraseChinese(cutState.phrases[i+1])));cutState.ends.splice(i,1);cutState.overrides[JSON.stringify([part.baseStart,next.baseEnd])]=[part.start,next.end];}
   else{const k=Math.ceil(words.length/2), t=Math.round((part.baseStart+(part.baseEnd-part.baseStart)*k/words.length)*1000)/1000;cutState.phrases.splice(i,1,...alignPhraseChinese([words.slice(0,k).join(' '),words.slice(k).join(' ')],phraseChinese(cutState.phrases[i])));cutState.ends.splice(i,0,t);}
-  cutState.target=i;cutState.selected=new Set([i]);saveSentenceCuts();phraseMessage("已调整小段结构，完整字幕不变");
+  cutState.target=i;cutState.selected=new Set([i]);saveSentenceCuts();phraseMessage(merge?"已与下一小段合并，完整字幕不变":"已调整小段结构，完整字幕不变");
 }
 renderSentenceCuts();
 </script>
