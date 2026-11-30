@@ -1211,7 +1211,7 @@ async function subDbEntries(){
     req.onerror=()=>reject(req.error);
   });
 }
-function subtitleSnapshot(){return {name:currentSubtitleName||"自动保存的字幕",savedAt:new Date().toISOString(),subs:subs.map(s=>({start:Number(s.start)||0,end:Number(s.end)||0,text:String(s.text||""),playCount:Math.max(0,Math.floor(Number(s.playCount)||0))}))};}
+function subtitleSnapshot(){return {name:currentSubtitleName||"自动保存的字幕",savedAt:new Date().toISOString(),subs:subs.map(s=>({start:Number(s.start)||0,end:Number(s.end)||0,text:String(s.text||""),_sentenceCuts:s._sentenceCuts||undefined,playCount:Math.max(0,Math.floor(Number(s.playCount)||0))}))};}
 function saveSubtitlesNow(){
   if(!subs.length)return;
   const key=subtitleStorageKey(),entry=subtitleSnapshot();
@@ -1225,7 +1225,7 @@ async function restoreDbSubtitles(key,token){
     const entry=(linked&&await subDbGet(linked))||await subDbGet(key);
     if(token!==subRestoreToken||key!==subtitleStorageKey())return;
     if(entry&&Array.isArray(entry.subs)){
-      subs=entry.subs.filter(Boolean).map(s=>({start:Math.max(0,Number(s.start)||0),end:Math.max(0,Number(s.end)||0),text:String(s.text||""),playCount:Math.max(0,Math.floor(Number(s.playCount)||0))}));
+      subs=entry.subs.filter(Boolean).map(s=>({start:Math.max(0,Number(s.start)||0),end:Math.max(0,Number(s.end)||0),text:String(s.text||""),_sentenceCuts:s._sentenceCuts||undefined,playCount:Math.max(0,Math.floor(Number(s.playCount)||0))}));
       currentSubtitleName=String(entry.name||"自动保存的字幕");current=0;
       $("#subStatus").textContent=`已恢复 ${subs.length} 条：${currentSubtitleName}`;renderAll();
     }
@@ -1244,7 +1244,7 @@ function restoreSavedSubtitles(key=subtitleStorageKey(),clearWhenMissing=false){
     subs=saved.subs.filter(Boolean).map(s=>({
       start:Math.max(0,Number(s.start)||0),
       end:Math.max(0,Number(s.end)||0),
-      text:String(s.text||""),playCount:Math.max(0,Math.floor(Number(s.playCount)||0))
+      text:String(s.text||""),_sentenceCuts:s._sentenceCuts||undefined,playCount:Math.max(0,Math.floor(Number(s.playCount)||0))
     }));
     currentSubtitleName=String(saved.name||"自动保存的字幕");
     current=0;
@@ -3467,6 +3467,7 @@ function readCueCuts(cue){
   const key=cutKeyForCue(cue);
   if(typeof cutState!=="undefined" && cutState && cutState.key===key)
     return {ends:cutState.ends,overrides:cutState.overrides,phrases:cutState.phrases};
+  if(cue._sentenceCuts)return cue._sentenceCuts;
   try{return JSON.parse(localStorage.getItem("sentence-cuts:"+key)||"null");}catch(e){return null;}
 }
 function exportCutSubtitle(items){
@@ -3499,7 +3500,7 @@ function restoreImportedCuts(items,rows){
   items.forEach((cue,i)=>{
     const r=byIndex.get(i), key="sentence-cuts:"+cutKeyForCue(cue);
     const ends=Array.isArray(r?.ends)?[...new Set(r.ends.filter(Number.isSafeInteger).map(n=>n/1000).filter(n=>n>cue.start&&n<cue.end))].sort((a,b)=>a-b):[];
-    if(!ends.length&&!r?.phrases?.length){localStorage.removeItem(key);return;}
+    if(!ends.length&&!r?.phrases?.length){cue._sentenceCuts={ends:[],overrides:{},phrases:[]};try{localStorage.removeItem(key);}catch(_){}return;}
     const bounds=[cue.start,...ends,cue.end],overrides={};
     if(Array.isArray(r?.overrides))for(const entry of r.overrides){
       if(!Array.isArray(entry))continue;
@@ -3507,7 +3508,8 @@ function restoreImportedCuts(items,rows){
       if(Number.isInteger(j)&&j>=0&&j<bounds.length-1&&Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&b>a)
         overrides[JSON.stringify([bounds[j],bounds[j+1]])]=[a/1000,b/1000];
     }
-    localStorage.setItem(key,JSON.stringify({ends,overrides,phrases:Array.isArray(r.phrases)?r.phrases:[]}));
+    cue._sentenceCuts={ends,overrides,phrases:Array.isArray(r.phrases)?r.phrases:[]};
+    try{localStorage.setItem(key,JSON.stringify(cue._sentenceCuts));}catch(_){}
   });
 }
 
@@ -5147,7 +5149,8 @@ function sentenceCutParts(){
 
 function renderSentenceCuts(){
   const key=sentenceCutKey();
-  if(cutState.key!==key){
+  if(cutState.key!==key || cutState.cueRef!==subs[current]){
+    cutState.cueRef=subs[current];
     cutState.key=key;
     cutState.textTarget=null;cutState.textBoundary=null;
     cutState.selected.clear();
@@ -5157,7 +5160,7 @@ function renderSentenceCuts(){
     cutState.overrides={};
     $("#cueTimeStatus").textContent="";
     try{
-      const saved=key ? JSON.parse(localStorage.getItem("sentence-cuts:"+key)||"[]") : [];
+      const saved=subs[current]?._sentenceCuts ?? (key ? JSON.parse(localStorage.getItem("sentence-cuts:"+key)||"[]") : []);
       cutState.ends=Array.isArray(saved) ? saved : Array.isArray(saved?.ends) ? saved.ends : [];
       cutState.overrides=saved?.overrides||{};
       cutState.phrases=Array.isArray(saved?.phrases)?saved.phrases:[];
@@ -5221,6 +5224,7 @@ function saveSentenceCuts(){
     const key="sentence-cuts:"+cutState.key;
     const overrides=Object.fromEntries(sentenceCutParts().filter(part=>cutState.overrides[part.key]).map(part=>[part.key,cutState.overrides[part.key]]));
     cutState.overrides=overrides;
+    if(subs[current]){subs[current]._sentenceCuts=JSON.parse(JSON.stringify({ends:cutState.ends,overrides,phrases:cutState.phrases}));scheduleSubtitleSave();}
     if(cutState.ends.length||cutState.phrases.length)localStorage.setItem(key,JSON.stringify({ends:cutState.ends,overrides,phrases:cutState.phrases}));
     else localStorage.removeItem(key);
   }catch{
