@@ -346,13 +346,12 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
     <button class="secondary" id="autoPhraseCut">语流切割</button>
     <button class="secondary" id="matchChinese">中文匹配</button>
     <button class="secondary needsPlayer" id="addSentenceCut">分割</button>
-    <button class="secondary needsPlayer" id="playSelectedCutParts">播放选中</button>
     <button class="secondary" id="deleteSentenceCuts">删除</button>
   </div>
-  <details style="margin:4px 0"><summary>腾讯云设置</summary><input id="matchChineseKey" type="password" autocomplete="off" placeholder="原腾讯云 API Key" style="width:100%;box-sizing:border-box"><small>密钥仅在本次页面使用；中文匹配需要联网。</small></details>
-  <div id="sentenceCutNumbers"></div><div id="phraseCountStatus" style="font-size:12px"></div><div id="phraseTextList" style="display:grid;gap:4px"></div>
+  <div id="sentenceCutNumbers"></div><div id="phraseCountStatus" style="font-size:12px"></div>
   <div id="sentenceCutStatus" class="status" aria-live="polite"></div>
 </div>
+
 
 <div class="card" id="startEndSettingCard">
   <b>开始结束设定</b>
@@ -697,6 +696,9 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
   </div>
   <div id="cueTimeStatus" class="status" aria-live="polite"></div>
 </div>
+<div class="card" id="tencentMatchSettingsCard">
+  <b>腾讯云设置</b><input id="matchChineseKey" type="password" autocomplete="off" placeholder="原腾讯云 API Key" style="width:100%;box-sizing:border-box"><small>密钥仅在本次页面使用；中文匹配需要联网。</small><div id="phraseTextList" style="display:grid;gap:4px;margin-top:6px"></div><div id="matchChineseStatus" class="status" aria-live="polite"></div>
+</div>
 </div>
 
 <div id="vocabImageViewer" class="image-viewer" role="dialog" aria-modal="true" aria-label="生词图片预览" onclick="closeVocabImage(event)">
@@ -748,6 +750,7 @@ function initCollapsibleCards(){
     else if(card.querySelector("#sentenceAutoMode"))rank=7;
     else if(card.id==="sentenceCutCard")rank=7.4;
     else if(card.id==="cueTimeCard")rank=7.5;
+    else if(card.id==="tencentMatchSettingsCard")rank=7.6;
     card.style.order=String(rank||remainder++);
   });
   const ORDER_KEY="ytCustomCardOrder:v2";
@@ -760,7 +763,7 @@ function initCollapsibleCards(){
         const ai=order.indexOf(a.dataset.cardOrderKey),bi=order.indexOf(b.dataset.cardOrderKey);
         return (ai<0?1000+Number(a.style.order):ai)-(bi<0?1000+Number(b.style.order):bi);
       });
-      for(const [id,anchor] of [["segmentTransportCard","timeSubtitlePlayCard"],["cueTimeCard","sentenceCutCard"]]){
+      for(const [id,anchor] of [["segmentTransportCard","timeSubtitlePlayCard"],["cueTimeCard","sentenceCutCard"],["tencentMatchSettingsCard","cueTimeCard"]]){
         if(order.includes(id))continue;
         const index=ranked.findIndex(card=>card.id===id);
         const [card]=ranked.splice(index,1);
@@ -2707,7 +2710,7 @@ $("#forward").onclick=function(){
 };
 $("#togglePlay").onclick=function(){
   if($("#sentenceAutoMode").value==="cut"){
-    $("#playSelectedCutParts").click();
+    toggleSelectedCutPlayback();
     return;
   }
   const wasPlaying=isPlaying();
@@ -3881,7 +3884,7 @@ function setEditedTime(field,candidate){
       pause();
       sentenceCaptionLocked=true;
       lockedSentenceIndex=current;
-      $("#sentenceCutStatus").textContent="小段时间已更新，点「播放选中」试听";
+      $("#sentenceCutStatus").textContent="小段时间已更新，点分段播放按钮试听";
     }
     cutState.overrides[part.key]=[start,end];
     saveSentenceCuts();
@@ -4219,7 +4222,7 @@ $("#playCurrent").onclick=function(){
   if($("#sentenceAutoMode").value==="cut"){
     if(cutState?.selected.size){
       lastSentenceButtonCue=null;
-      $("#playSelectedCutParts").click();
+      toggleSelectedCutPlayback();
       return;
     }
     enforceSingleSentenceMode();
@@ -5157,7 +5160,7 @@ function renderSentenceCuts(){
       cutState.overrides=saved?.overrides||{};
       cutState.phrases=Array.isArray(saved?.phrases)?saved.phrases:[];
     }catch{}
-    $("#sentenceCutStatus").textContent="播放到切点时点「分割」";
+    $("#sentenceCutStatus").textContent="播放到切点时点「分割」";$("#matchChineseStatus").textContent="";
   }
   const cue=subs[current];
   $("#phraseAdjustMode").disabled=!activePhraseTarget();
@@ -5215,7 +5218,6 @@ function saveSentenceCuts(){
 
 function updateCutPlaybackButton(){
   const run=cutState.run;
-  $("#playSelectedCutParts").textContent=run && !run.paused ? "暂停选中" : "播放选中";
   if($("#sentenceAutoMode").value==="cut")updatePlayCurrentButtonState();
 }
 
@@ -5412,32 +5414,54 @@ $("#autoPhraseCut").onclick=()=>{
   rememberPhraseEdit();
   cutState.phrases=alignPhraseChinese(phrases,suppliedChinese(cue.text));
   saveSentenceCuts();status.textContent=`文字已分成 ${phrases.length} 段，请手动分割时间。`;
+  const card=$("#tencentMatchSettingsCard");if(card.classList.contains("collapsed"))card.querySelector(".card-collapse-toggle")?.click();
 
 };
 
 
 $("#matchChinese").onclick=async()=>{
   renderSentenceCuts();
-  const button=$("#matchChinese"), status=$("#sentenceCutStatus"), input=$("#matchChineseKey");
+  const button=$("#matchChinese"), status=$("#matchChineseStatus"), input=$("#matchChineseKey");
   if(!cutState.phrases.length){status.textContent="请先进行语流切割";return;}
-  const key=input.value.trim();if(!key){input.closest('details').open=true;input.focus();status.textContent="请输入原腾讯云 API Key";return;}
+  const key=input.value.trim();if(!key){const card=input.closest('.card');if(card.classList.contains('collapsed'))card.querySelector('.card-collapse-toggle')?.click();input.focus({preventScroll:true});status.textContent="请输入原腾讯云 API Key";return;}
   const english=cutState.phrases.map(phraseEnglish);
   if(english.some(x=>!x.trim())){status.textContent="存在空英文小段，请先调整";return;}
   const snapshot=()=>JSON.stringify([sentenceCutKey(),cutState.ends,cutState.phrases,cutState.overrides,subs[current]?.text]);
   const before=snapshot();button.disabled=true;button.textContent="匹配中…";status.textContent="正在请求腾讯云…";
-  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),35000);
+  async function request(prompt){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),35000);
+    try{
+      const response=await fetch('https://braarnzywbodyfdclodc.supabase.co/functions/v1/subtitle-translate',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:'hy-mt2-plus',messages:[{role:'user',content:prompt}],temperature:0}),signal:controller.signal});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const data=await response.json(),raw=data.choices?.[0]?.message?.content?.trim();if(!raw)throw Error('没有返回译文');return raw;
+    }finally{clearTimeout(timer);}
+  }
+  function parse(raw,n){
+    raw=raw.replace(/^```[^\n]*\n/,'').replace(/\s*```$/,'').trim();
+    let arr;
+    try{const x=JSON.parse(raw);if(Array.isArray(x))arr=x;}catch{}
+    if(!arr){let lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);let numbered=lines.map(x=>x.match(/^\s*(?:\*\*)?\(?([0-9]+)\s*[.．、:：)）]\s*(?:\*\*)?\s*(.+)$/));
+      if(numbered.every(Boolean)&&numbered.every((m,i)=>Number(m[1])===i+1))arr=numbered.map(m=>m[2]);
+      else if(numbered.every(m=>!m))arr=lines.map(x=>x.replace(/^[-*•]\s+/,''));
+    }
+    return Array.isArray(arr)&&arr.length===n&&arr.every(x=>typeof x==='string'&&/[\u3400-\u9fff]/.test(x)&&!/^\s*\d+[.、:：)]/.test(x))?arr.map(x=>x.trim()):null;
+  }
   try{
     const prompt='结合上下文，逐段翻译成中文。保持编号、分段和顺序，不合并、不拆分。只返回编号及中文译文，每段一行。\n'+english.map((x,i)=>`${i+1}. ${x}`).join('\n');
-    const response=await fetch('https://braarnzywbodyfdclodc.supabase.co/functions/v1/subtitle-translate',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:'hy-mt2-plus',messages:[{role:'user',content:prompt}],temperature:0}),signal:controller.signal});
-    if(!response.ok)throw Error('HTTP '+response.status);
-    const data=await response.json(), raw=data.choices?.[0]?.message?.content?.trim();if(!raw)throw Error('没有返回译文');
-    let lines=raw.replace(/^```(?:json|text)?\s*/i,'').replace(/\s*```$/,'').trim().split(/\r?\n/).filter(x=>x.trim());
-    const numbered=lines.map(x=>x.match(/^\s*(\d+)\s*[.．、:：)）]\s*(.+)$/));
-    if(lines.length!==english.length||numbered.some((m,i)=>!m||Number(m[1])!==i+1||!/[\u3400-\u9fff]/.test(m[2])))throw Error('返回分段格式不符');
+    let raw=await request(prompt), translated=parse(raw,english.length);
+    if(!translated){
+      translated=[];
+      for(let i=0;i<english.length;i++){
+        if(snapshot()!==before)throw Error('字幕已变化，请重新匹配');
+        status.textContent=`整句格式不符，自动逐段翻译 ${i+1}/${english.length}…`;
+        const t=await request('Translate the following text into Chinese. Output only the translation, without explanation.\n\n'+english[i]);
+        const one=parse(t,1);if(!one)throw Error(`第 ${i+1} 段返回格式不符`);translated.push(one[0]);
+      }
+    }
     if(snapshot()!==before)throw Error('字幕已变化，请重新匹配');
-    rememberPhraseEdit();cutState.phrases=english.map((e,i)=>bilingualPhrase(e,numbered[i][2].trim()));saveSentenceCuts();status.textContent='中文匹配完成，英文及时间不变';
+    rememberPhraseEdit();cutState.phrases=english.map((e,i)=>bilingualPhrase(e,translated[i]));saveSentenceCuts();status.textContent='中文匹配完成，英文及时间不变';
   }catch(e){status.textContent='中文匹配失败：'+(e.name==='AbortError'?'请求超时':e.message)+'；原数据未覆盖';}
-  finally{clearTimeout(timer);button.disabled=false;button.textContent='中文匹配';}
+  finally{button.disabled=false;button.textContent='中文匹配';}
 };
 
 function requestSelectedCutPlayback(){
@@ -5448,7 +5472,7 @@ function requestSelectedCutPlayback(){
   }
   playSentenceCuts();
 }
-$("#playSelectedCutParts").onclick=()=>{
+function toggleSelectedCutPlayback(){
   const run=cutState.run;
   if(!run || run.key!==sentenceCutKey()){
     requestSelectedCutPlayback();
