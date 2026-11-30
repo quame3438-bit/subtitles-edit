@@ -350,7 +350,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
     <button class="secondary" id="deleteSentenceCuts">删除</button>
   </div>
   <details style="margin:4px 0"><summary>腾讯云设置</summary><input id="matchChineseKey" type="password" autocomplete="off" placeholder="原腾讯云 API Key" style="width:100%;box-sizing:border-box"><small>密钥仅在本次页面使用；中文匹配需要联网。</small></details>
-  <div id="sentenceCutNumbers"></div>
+  <div id="sentenceCutNumbers"></div><div id="phraseCountStatus" style="font-size:12px"></div><div id="phraseTextList" style="display:grid;gap:4px"></div>
   <div id="sentenceCutStatus" class="status" aria-live="polite"></div>
 </div>
 
@@ -3471,7 +3471,7 @@ function exportCutSubtitle(items){
   const ms=n=>Math.round(n*1000);
   items.forEach((cue,i)=>{
     const saved=readCueCuts(cue), ends=Array.isArray(saved)?saved:saved?.ends;
-    if(!Array.isArray(ends)||!ends.length)return;
+    if(!Array.isArray(ends)||(!ends.length&&!saved?.phrases?.length))return;
     const bounds=[cue.start,...ends,cue.end];
     const overrides=[];
     bounds.slice(0,-1).forEach((start,j)=>{
@@ -3496,15 +3496,15 @@ function restoreImportedCuts(items,rows){
   items.forEach((cue,i)=>{
     const r=byIndex.get(i), key="sentence-cuts:"+cutKeyForCue(cue);
     const ends=Array.isArray(r?.ends)?[...new Set(r.ends.filter(Number.isSafeInteger).map(n=>n/1000).filter(n=>n>cue.start&&n<cue.end))].sort((a,b)=>a-b):[];
-    if(!ends.length){localStorage.removeItem(key);return;}
+    if(!ends.length&&!r?.phrases?.length){localStorage.removeItem(key);return;}
     const bounds=[cue.start,...ends,cue.end],overrides={};
-    if(Array.isArray(r.overrides))for(const entry of r.overrides){
+    if(Array.isArray(r?.overrides))for(const entry of r.overrides){
       if(!Array.isArray(entry))continue;
       const [j,a,b]=entry;
       if(Number.isInteger(j)&&j>=0&&j<bounds.length-1&&Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&b>a)
         overrides[JSON.stringify([bounds[j],bounds[j+1]])]=[a/1000,b/1000];
     }
-    localStorage.setItem(key,JSON.stringify({ends,overrides,phrases:Array.isArray(r.phrases)&&r.phrases.length===ends.length+1?r.phrases:[]}));
+    localStorage.setItem(key,JSON.stringify({ends,overrides,phrases:Array.isArray(r.phrases)?r.phrases:[]}));
   });
 }
 
@@ -5166,7 +5166,7 @@ function renderSentenceCuts(){
   const row=$("#sentenceCutNumbers");
   row.replaceChildren();
   row.style.gridTemplateColumns=partCount
-    ? (cutState.phrases.length===partCount ? `repeat(${Math.min(partCount,2)}, minmax(0,1fr))` : `repeat(${partCount}, minmax(36px, 1fr))`)
+    ? `repeat(${partCount}, minmax(36px, 1fr))`
     : "";
   for(let index=0;index<partCount;index++){
     const button=document.createElement("button");
@@ -5174,7 +5174,7 @@ function renderSentenceCuts(){
     button.className="secondary";
     button.style.minWidth="0";
     button.style.paddingInline="0";
-    button.textContent=String(index+1)+(cutState.phrases.length===partCount?" · "+cutState.phrases[index]:"");
+    button.textContent=String(index+1);
     button.style.whiteSpace="pre-line"; button.style.overflowWrap="anywhere";
     button.setAttribute("aria-pressed",String(cutState.selected.has(index)));
     if(cutState.target===index)button.setAttribute("data-time-target","");
@@ -5191,6 +5191,10 @@ function renderSentenceCuts(){
     };
     row.append(button);
   }
+  const list=$("#phraseTextList");list.replaceChildren();
+  const matched=cutState.phrases.length>0&&cutState.phrases.length===partCount;
+  $("#phraseCountStatus").textContent=cutState.phrases.length?`文字：${cutState.phrases.length} 段　时间：${partCount} 段　${matched?'✓ 已按序号匹配':'数量未匹配'}`:'';
+  cutState.phrases.forEach((p,i)=>{const el=document.createElement('div');el.style.cssText='white-space:pre-wrap;padding:5px 8px;border-radius:6px;background:#f1f5f9';el.textContent=(i+1)+' · '+p;if(matched&&cutState.selected.has(i))el.style.background='#bae6fd';list.append(el);});
   $("#deleteSentenceCuts").disabled=!activePhraseTarget();
   syncTimeEditor(true);
   updatePlayCurrentButtonState();
@@ -5201,7 +5205,7 @@ function saveSentenceCuts(){
     const key="sentence-cuts:"+cutState.key;
     const overrides=Object.fromEntries(sentenceCutParts().filter(part=>cutState.overrides[part.key]).map(part=>[part.key,cutState.overrides[part.key]]));
     cutState.overrides=overrides;
-    if(cutState.ends.length)localStorage.setItem(key,JSON.stringify({ends:cutState.ends,overrides,phrases:cutState.phrases}));
+    if(cutState.ends.length||cutState.phrases.length)localStorage.setItem(key,JSON.stringify({ends:cutState.ends,overrides,phrases:cutState.phrases}));
     else localStorage.removeItem(key);
   }catch{
     $("#sentenceCutStatus").textContent="切点已更新，本次浏览器无法保存";
@@ -5340,8 +5344,9 @@ $("#addSentenceCut").onclick=()=>{
     $("#sentenceCutStatus").textContent="这一小段太短，无法继续分割";
     return;
   }
-  const time=playhead>=start+0.08 && playhead<=end-0.08
-    ? playhead : (start+end)/2;
+  if(playhead<start+0.08||playhead>end-0.08){$("#sentenceCutStatus").textContent="请将播放位置移到小段内部再分割";return;}
+  const time=playhead;
+  rememberPhraseEdit();
   cancelSentencePlay();
   sentenceCaptionLocked=true;
   lockedSentenceIndex=current;
@@ -5349,10 +5354,6 @@ $("#addSentenceCut").onclick=()=>{
   updatePlayCurrentButtonState();
   cutState.selected.clear();
   const split=Math.round(time*1000)/1000;
-  if(cutState.phrases.length===parts.length){
-    const originalPhrase=cutState.phrases[index], phrase=phraseEnglish(originalPhrase), pos=automaticCueCut(phrase,(split-part.baseStart)/(part.baseEnd-part.baseStart),cuePauses(phrase));
-    cutState.phrases.splice(index,1, ...alignPhraseChinese([pos?phrase.slice(0,pos).trim():phrase,pos?phrase.slice(pos).trim():""],phraseChinese(originalPhrase)));
-  }
   cutState.ends.splice(index,0,split);
   if(cutState.overrides[part.key]){
     cutState.overrides[JSON.stringify([part.baseStart,split])]=[part.start,split];
@@ -5407,23 +5408,18 @@ $("#autoPhraseCut").onclick=()=>{
   if(!cue){status.textContent="请先导入并选择字幕";return;}
   const phrases=englishFlowPhrases(cue.text);
   if(phrases.length<2){status.textContent="本句较短或没有可识别的英文语流，无需自动切割";return;}
-  if(cutState.ends.length&&!confirm("重新语流切割将替换本句已有切点和微调，继续？"))return;
-  const duration=cue.end-cue.start;
-  if(duration<phrases.length*0.08){status.textContent="本句时间太短";return;}
-  const weights=phrases.map(p=>Math.max(1,p.replace(/[^a-z]/gi,'').length));
-  const total=weights.reduce((a,b)=>a+b,0);let elapsed=0;
-  const ends=weights.slice(0,-1).map(w=>{elapsed+=w;return Math.round((cue.start+duration*elapsed/total)*1000)/1000;});
-  if(ends.some((t,i)=>t<=(i?ends[i-1]:cue.start)||t>=cue.end)){status.textContent="无法生成有效切点";return;}
-  cancelSentencePlay();if(playerReady)pause();
-  phraseUndoByKey.delete(cutState.key);cutState.ends=ends;cutState.phrases=alignPhraseChinese(phrases,suppliedChinese(cue.text));cutState.overrides={};cutState.selected.clear();cutState.target=null;
-  saveSentenceCuts();status.textContent=`已按语流分成 ${phrases.length} 段；时间为估算，可选中小段微调。`;
+  if(cutState.phrases.length&&!confirm("重新切割文字？手动时间切点保持不变。"))return;
+  rememberPhraseEdit();
+  cutState.phrases=alignPhraseChinese(phrases,suppliedChinese(cue.text));
+  saveSentenceCuts();status.textContent=`文字已分成 ${phrases.length} 段，请手动分割时间。`;
+
 };
 
 
 $("#matchChinese").onclick=async()=>{
   renderSentenceCuts();
   const button=$("#matchChinese"), status=$("#sentenceCutStatus"), input=$("#matchChineseKey");
-  if(!cutState.ends.length || cutState.phrases.length!==cutState.ends.length+1){status.textContent="请先进行语流切割";return;}
+  if(!cutState.phrases.length){status.textContent="请先进行语流切割";return;}
   const key=input.value.trim();if(!key){input.closest('details').open=true;input.focus();status.textContent="请输入原腾讯云 API Key";return;}
   const english=cutState.phrases.map(phraseEnglish);
   if(english.some(x=>!x.trim())){status.textContent="存在空英文小段，请先调整";return;}
@@ -5479,17 +5475,13 @@ $("#deleteSentenceCuts").onclick=()=>{
   const left=parts[lo], right=parts[hi];
   rememberPhraseEdit();
   cancelSentencePlay();if(playerReady)pause();
-  if(cutState.phrases.length===parts.length){
-    const a=cutState.phrases[lo], b=cutState.phrases[hi];
-    cutState.phrases.splice(lo,2,bilingualPhrase([phraseEnglish(a),phraseEnglish(b)].filter(Boolean).join(' '),phraseChinese(a)+phraseChinese(b)));
-  }
   cutState.ends.splice(lo,1);
   cutState.overrides[JSON.stringify([left.baseStart,right.baseEnd])]=[left.start,right.end];
   cutState.selected.clear();cutState.target=null;
   if(cutState.ends.length){cutState.target=lo;cutState.selected.add(lo);}
-  else{cutState.phrases=[];cutState.overrides={};}
+  else{cutState.overrides={};}
   $("#cueTimeStatus").textContent="";
-  $("#sentenceCutStatus").textContent="已删除选中小段的切点，文字已并入相邻段";
+  $("#sentenceCutStatus").textContent="已删除选中小段的时间切点，文字不变";
   saveSentenceCuts();
 };
 var phraseUndoByKey=new Map();
@@ -5523,6 +5515,7 @@ function chineseMoveUnits(text){
 function transferPhraseWords(a,b,fromEnd,toStart,count){
   const n=cutState.ends.length+1;
   if(a<0||b<0||a>=n||b>=n){phraseMessage("没有相邻小段可调整");return;}
+  if(cutState.phrases.length&&cutState.phrases.length!==n){phraseMessage("请先使文字与时间段数量一致");return;}
   ensurePhraseText();
   const mode=$("#phraseAdjustMode").value;
   const ca=phraseChinese(cutState.phrases[a]),cb=phraseChinese(cutState.phrases[b]);
@@ -5549,6 +5542,7 @@ function editPhraseStructure(merge){
   const i=cutState.target, parts=sentenceCutParts(), part=parts[i];
   if(merge&&i===parts.length-1){phraseMessage("没有下一小段");return;}
   if(!merge&&part.baseEnd-part.baseStart<0.16){phraseMessage("小段太短");return;}
+  if(cutState.phrases.length&&cutState.phrases.length!==parts.length){phraseMessage("请先使文字与时间段数量一致");return;}
   ensurePhraseText();const words=phraseEnglish(cutState.phrases[i]).split(/\s+/).filter(Boolean);
   if(!merge&&words.length<2){phraseMessage("至少需要两个单词");return;}
   rememberPhraseEdit();cancelSentencePlay();if(playerReady)pause();
