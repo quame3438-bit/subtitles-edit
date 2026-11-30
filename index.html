@@ -5204,10 +5204,10 @@ function renderSentenceCuts(){
     const el=document.createElement('div');el.style.cssText='white-space:pre-wrap;padding:5px 8px;border-radius:6px;background:#f1f5f9;cursor:pointer';
     const chosen=cutState.textTarget===i;
     if(chosen)el.style.background='#bae6fd';else if(matched&&cutState.selected.has(i))el.style.background='#e0f2fe';
-    el.append(document.createTextNode((i+1)+' · '));
+    el.appendChild(document.createTextNode((i+1)+' · '));
     const words=phraseEnglish(p).split(/\s+/).filter(Boolean);
-    words.forEach((w,j)=>{const span=document.createElement('span');span.textContent=w; if(chosen&&cutState.textBoundary===j+1)span.style.borderRight='3px solid #2563eb';span.onclick=e=>{e.stopPropagation();if(chosen&&cutState.textBoundary===j+1){cutState.textTarget=null;cutState.textBoundary=null;}else{selectTextCut(i,j+1<words.length?j+1:null);}renderSentenceCuts();};el.append(span,document.createTextNode(' '));});
-    if(phraseChinese(p))el.append(document.createTextNode('\n'+phraseChinese(p)));
+    words.forEach((w,j)=>{const span=document.createElement('span');span.textContent=w; if(chosen&&cutState.textBoundary===j+1)span.style.borderRight='3px solid #2563eb';span.onclick=e=>{e.stopPropagation();if(chosen&&cutState.textBoundary===j+1){cutState.textTarget=null;cutState.textBoundary=null;}else{selectTextCut(i,j+1<words.length?j+1:null);}renderSentenceCuts();};el.appendChild(span);el.appendChild(document.createTextNode(' '));});
+    if(phraseChinese(p))el.appendChild(document.createTextNode('\n'+phraseChinese(p)));
     el.onclick=()=>{if(chosen){cutState.textTarget=null;cutState.textBoundary=null;}else selectTextCut(i,null);renderSentenceCuts();};list.append(el);
   });
   $("deleteSentenceCuts").disabled=!(activePhraseTarget()||cutState.textTarget!==null);
