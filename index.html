@@ -3761,8 +3761,8 @@ function englishLineInfo(cue){
   return {lines,idx};
 }
 function transferWords(sourceIndex,targetIndex,fromEnd,toStart,count){
-  if(activePhraseTarget()){
-    const i=cutState.target;
+  if(activePhraseTarget()||cutState.textTarget!==null){
+    const i=cutState.textTarget??cutState.target;
     return transferPhraseWords(i+sourceIndex-current,i+targetIndex-current,fromEnd,toStart,count);
   }
   const status=document.getElementById("cueShiftStatus");
@@ -3794,7 +3794,7 @@ document.getElementById("absorbPrevWord").addEventListener("click",()=>transferW
 document.getElementById("absorbNextWord").addEventListener("click",()=>transferWords(current+1,current,false,false,1));
 document.getElementById("undoWordChange").addEventListener("click",()=>{
   const status=document.getElementById("cueShiftStatus");
-  if(activePhraseTarget()){undoPhraseEdit();return;}
+  if(activePhraseTarget()||cutState.textTarget!==null){undoPhraseEdit();return;}
   status.textContent=restoreCueUndo()?"已撤销上一次修改（文字或时间）":"没有可以撤销的操作";
 });
 // Merge only the selected cue into its immediate neighbor. Never cascade or alter timestamps.
@@ -4246,13 +4246,13 @@ function rememberCueEditUndo(){
   if(cueEditUndoStack.length>20)cueEditUndoStack.shift();
 }
 $("#finishCueEdit").addEventListener("click",()=>{
-  if(activePhraseTarget()){saveSentenceCuts();cueEditMessage("已保存小段调整，完整字幕不变");return;}
+  if(activePhraseTarget()||cutState.textTarget!==null){saveSentenceCuts();cueEditMessage("已保存小段调整，完整字幕不变");return;}
   saveSubtitlesNow();
   cueEditUndoStack.length=0;
   cueEditMessage("已完成编辑并保存字幕");
 });
 $("#undoCueEdit").addEventListener("click",()=>{
-  if(activePhraseTarget()){undoPhraseEdit();return;}
+  if(activePhraseTarget()||cutState.textTarget!==null){undoPhraseEdit();return;}
   const prior=cueEditUndoStack.pop();
   if(!prior){cueEditMessage("没有可撤销的分割或合并操作");return;}
   cancelSentencePlay();pause();
@@ -4323,7 +4323,7 @@ function automaticCueCut(text,target,pauses){
 }
 
 function splitCueAtCurrent(){
-  if(activePhraseTarget()){editPhraseStructure(false);return;}
+  if(activePhraseTarget()||cutState.textTarget!==null){editPhraseStructure(false);return;}
   if(!subs.length||!subs[current]){cueEditMessage("请先导入字幕");return;}
   const i=current,old=subs[i];
   const duration=Number(old.end)-Number(old.start);
@@ -4372,6 +4372,7 @@ function commitCueSplit(i,old,cutTime,left,right,keepFull){
   cueEditMessage(`第 ${i+1} 句已分成两句，分割时间 ${fmt(time)}${keepFull?"；找不到合适的文字切点，两段保留全文":""}；可点「撤销」恢复`);
 }
 function mergeCueWithNext(){
+  if(cutState.textTarget!==null){editTextCut(true);return;}
   if(cutState.key===sentenceCutKey() && cutState.selected.size){
     if(!activePhraseTarget()){cueEditMessage("没有下一小段可以合并");return;}
     editPhraseStructure(true);return;
@@ -5126,7 +5127,7 @@ renderAll();
 })();
 
 
-var cutState={key:null,phrases:[],ends:[],overrides:{},target:null,selected:new Set(),run:null};
+var cutState={textTarget:null,textBoundary:null,key:null,phrases:[],ends:[],overrides:{},target:null,selected:new Set(),run:null};
 function sentenceCutKey(){
   const cue=subs[current];
   return cue ? cutKeyForCue(cue) : "";
@@ -5148,6 +5149,7 @@ function renderSentenceCuts(){
   const key=sentenceCutKey();
   if(cutState.key!==key){
     cutState.key=key;
+    cutState.textTarget=null;cutState.textBoundary=null;
     cutState.selected.clear();
     cutState.target=null;
     cutState.ends=[];
@@ -5182,6 +5184,7 @@ function renderSentenceCuts(){
     button.setAttribute("aria-pressed",String(cutState.selected.has(index)));
     if(cutState.target===index)button.setAttribute("data-time-target","");
     button.onclick=()=>{
+      cutState.textTarget=null;cutState.textBoundary=null;
       if(cutState.selected.delete(index)){
         cutState.target=[...cutState.selected].at(-1)??null;
       }else{
@@ -5197,8 +5200,17 @@ function renderSentenceCuts(){
   const list=$("#phraseTextList");list.replaceChildren();
   const matched=cutState.phrases.length>0&&cutState.phrases.length===partCount;
   $("#phraseCountStatus").textContent=cutState.phrases.length?`文字：${cutState.phrases.length} 段　时间：${partCount} 段　${matched?'✓ 已按序号匹配':'数量未匹配'}`:'';
-  cutState.phrases.forEach((p,i)=>{const el=document.createElement('div');el.style.cssText='white-space:pre-wrap;padding:5px 8px;border-radius:6px;background:#f1f5f9';el.textContent=(i+1)+' · '+p;if(matched&&cutState.selected.has(i))el.style.background='#bae6fd';list.append(el);});
-  $("#deleteSentenceCuts").disabled=!activePhraseTarget();
+  cutState.phrases.forEach((p,i)=>{
+    const el=document.createElement('div');el.style.cssText='white-space:pre-wrap;padding:5px 8px;border-radius:6px;background:#f1f5f9;cursor:pointer';
+    const chosen=cutState.textTarget===i;
+    if(chosen)el.style.background='#bae6fd';else if(matched&&cutState.selected.has(i))el.style.background='#e0f2fe';
+    el.append(document.createTextNode((i+1)+' · '));
+    const words=phraseEnglish(p).split(/\s+/).filter(Boolean);
+    words.forEach((w,j)=>{const span=document.createElement('span');span.textContent=w; if(chosen&&cutState.textBoundary===j+1)span.style.borderRight='3px solid #2563eb';span.onclick=e=>{e.stopPropagation();if(chosen&&cutState.textBoundary===j+1){cutState.textTarget=null;cutState.textBoundary=null;}else{selectTextCut(i,j+1<words.length?j+1:null);}renderSentenceCuts();};el.append(span,document.createTextNode(' '));});
+    if(phraseChinese(p))el.append(document.createTextNode('\n'+phraseChinese(p)));
+    el.onclick=()=>{if(chosen){cutState.textTarget=null;cutState.textBoundary=null;}else selectTextCut(i,null);renderSentenceCuts();};list.append(el);
+  });
+  $("deleteSentenceCuts").disabled=!(activePhraseTarget()||cutState.textTarget!==null);
   syncTimeEditor(true);
   updatePlayCurrentButtonState();
 }
@@ -5328,6 +5340,7 @@ function monitorSentenceCuts(time){
 $("#addSentenceCut").onclick=()=>{
   renderSentenceCuts();
   const cue=subs[current];
+  if(cutState.textTarget!==null){editTextCut(false);return;}
   if(!playerReady||!cue)return;
   const parts=sentenceCutParts();
   const playhead=now();
@@ -5522,7 +5535,7 @@ function ensurePhraseText(){
 }
 function rememberPhraseEdit(){
   const stack=phraseUndoByKey.get(cutState.key)||[];
-  stack.push(JSON.stringify({ends:cutState.ends,phrases:cutState.phrases,overrides:cutState.overrides,target:cutState.target}));
+  stack.push(JSON.stringify({ends:cutState.ends,phrases:cutState.phrases,overrides:cutState.overrides,target:cutState.target,textTarget:cutState.textTarget,textBoundary:cutState.textBoundary}));
   if(stack.length>50)stack.shift();phraseUndoByKey.set(cutState.key,stack);
 }
 function phraseMessage(msg){$("#cueShiftStatus").textContent=msg;cueEditMessage(msg);}
@@ -5530,17 +5543,17 @@ function undoPhraseEdit(){
   const stack=phraseUndoByKey.get(cutState.key), raw=stack?.pop();
   if(!raw){phraseMessage("没有可撤销的小段调整");return;}
   cancelSentencePlay();if(playerReady)pause();
-  const old=JSON.parse(raw);Object.assign(cutState,old);cutState.selected=new Set([old.target]);saveSentenceCuts();phraseMessage("已撤销小段调整");
+  const old=JSON.parse(raw);Object.assign(cutState,old);cutState.selected=new Set(old.target===null?[]:[old.target]);saveSentenceCuts();phraseMessage("已撤销小段调整");
 }
 function chineseMoveUnits(text){
   if(!text)return [];
   try{return Array.from(new Intl.Segmenter('zh',{granularity:'word'}).segment(text),x=>x.segment);}catch(e){return Array.from(text);}
 }
 function transferPhraseWords(a,b,fromEnd,toStart,count){
-  const n=cutState.ends.length+1;
+  const n=cutState.textTarget!==null?cutState.phrases.length:cutState.ends.length+1;
   if(a<0||b<0||a>=n||b>=n){phraseMessage("没有相邻小段可调整");return;}
   if(cutState.phrases.length&&cutState.phrases.length!==n){phraseMessage("请先使文字与时间段数量一致");return;}
-  ensurePhraseText();
+  if(cutState.textTarget===null)ensurePhraseText();
   const mode=$("#phraseAdjustMode").value;
   const ca=phraseChinese(cutState.phrases[a]),cb=phraseChinese(cutState.phrases[b]);
   if(mode==='zh'){
@@ -5562,18 +5575,23 @@ function transferPhraseWords(a,b,fromEnd,toStart,count){
   } const aligned=alignPhraseChinese(a===lo?[enA,enB]:[enB,enA],zh);cutState.phrases[lo]=aligned[0];cutState.phrases[hi]=aligned[1];
   saveSentenceCuts();phraseMessage("已移动 "+k+" 词；完整字幕和时间不变");
 }
-function editPhraseStructure(merge){
-  const i=cutState.target, parts=sentenceCutParts(), part=parts[i];
-  if(merge&&i===parts.length-1){phraseMessage("没有下一小段");return;}
-  if(!merge&&part.baseEnd-part.baseStart<0.16){phraseMessage("小段太短");return;}
-  if(cutState.phrases.length&&cutState.phrases.length!==parts.length){phraseMessage("请先使文字与时间段数量一致");return;}
-  ensurePhraseText();const words=phraseEnglish(cutState.phrases[i]).split(/\s+/).filter(Boolean);
-  if(!merge&&words.length<2){phraseMessage("至少需要两个单词");return;}
-  rememberPhraseEdit();cancelSentencePlay();if(playerReady)pause();
-  if(merge){const next=parts[i+1];cutState.phrases.splice(i,2,bilingualPhrase([phraseEnglish(cutState.phrases[i]),phraseEnglish(cutState.phrases[i+1])].filter(Boolean).join(' '),phraseChinese(cutState.phrases[i])+phraseChinese(cutState.phrases[i+1])));cutState.ends.splice(i,1);cutState.overrides[JSON.stringify([part.baseStart,next.baseEnd])]=[part.start,next.end];}
-  else{const k=Math.ceil(words.length/2), t=Math.round((part.baseStart+(part.baseEnd-part.baseStart)*k/words.length)*1000)/1000;cutState.phrases.splice(i,1,...alignPhraseChinese([words.slice(0,k).join(' '),words.slice(k).join(' ')],phraseChinese(cutState.phrases[i])));cutState.ends.splice(i,0,t);}
-  cutState.target=i;cutState.selected=new Set([i]);saveSentenceCuts();phraseMessage(merge?"已与下一小段合并，完整字幕不变":"已调整小段结构，完整字幕不变");
+function selectTextCut(i,k){
+  cancelSentencePlay();if(playerReady)pause();cutState.selected.clear();cutState.target=null;cutState.textTarget=i;cutState.textBoundary=k;
 }
+function editTextCut(merge,allowPrevious=false){
+  let i=cutState.textTarget;const p=cutState.phrases[i];if(p===undefined)return;
+  const words=phraseEnglish(p).split(/\s+/).filter(Boolean);
+  if(merge){if(i===cutState.phrases.length-1&&allowPrevious)i--;if(i<0||i>=cutState.phrases.length-1){phraseMessage('没有相邻文字段');return;}rememberPhraseEdit();const a=cutState.phrases[i],b=cutState.phrases[i+1];cutState.phrases.splice(i,2,bilingualPhrase([phraseEnglish(a),phraseEnglish(b)].join(' '),phraseChinese(a)+phraseChinese(b)));}
+  else{if(words.length<2){phraseMessage('至少需要两个英文单词');return;}const k=cutState.textBoundary||Math.ceil(words.length/2);rememberPhraseEdit();cutState.phrases.splice(i,1,...alignPhraseChinese([words.slice(0,k).join(' '),words.slice(k).join(' ')],phraseChinese(p)));}
+  cutState.textTarget=i;cutState.textBoundary=null;saveSentenceCuts();phraseMessage('文字已调整，语音时间不变');
+}
+function editPhraseStructure(merge){
+  if(cutState.textTarget!==null){editTextCut(merge);return;}
+  if(!merge){$("addSentenceCut").click();return;}
+  if(cutState.target===sentenceCutParts().length-1){phraseMessage('没有下一小段');return;}
+  $("deleteSentenceCuts").click();
+}
+
 renderSentenceCuts();
 </script>
 
