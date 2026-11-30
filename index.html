@@ -677,11 +677,11 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 <div class="card" id="segmentTransportCard">
   <b>分段播放</b>
   <div class="time-play-grid">
-    <button class="secondary needsPlayer" id="prev">上一句</button>
+    <button class="secondary needsPlayer" id="prev">上一句/段</button>
     <button class="secondary needsPlayer" id="cueRewind">⏪ 快退</button>
     <button class="needsPlayer" id="playCurrent">继续本句</button>
     <button class="secondary needsPlayer" id="cueForward">快进 ⏩</button>
-    <button class="secondary needsPlayer" id="next">下一句</button>
+    <button class="secondary needsPlayer" id="next">下一句/段</button>
   </div>
 </div>
 <div class="card" id="cueTimeCard">
@@ -4174,8 +4174,25 @@ function scheduleNextSentencePlay(finishedIndex){
   },interval*1000);
 }
 
+function navigateSelectedCut(delta){
+  if(!activePhraseTarget())return false;
+  const index=cutState.target+delta;
+  if(index<0||index>=sentenceCutParts().length){
+    $("#sentenceCutStatus").textContent=delta<0?"已是第一小段":"已是最后一小段";
+    return true;
+  }
+  cutState.selected.clear();
+  cutState.selected.add(index);
+  cutState.target=index;
+  $("#cueTimeStatus").textContent="";
+  renderSentenceCuts();
+  playSentenceCuts();
+  return true;
+}
+
 $("#prev").onclick=function(){
   if(!playerReady||!subs.length)return;
+  if(navigateSelectedCut(-1))return;
   enforceSingleSentenceMode();
   cancelSentencePlay();
   pause();
@@ -4186,6 +4203,7 @@ $("#prev").onclick=function(){
 
 $("#next").onclick=function(){
   if(!playerReady||!subs.length)return;
+  if(navigateSelectedCut(1))return;
   enforceSingleSentenceMode();
   cancelSentencePlay();
   pause();
