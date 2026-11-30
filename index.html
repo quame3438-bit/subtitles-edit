@@ -3567,7 +3567,7 @@ $("#srtFile").onchange=async function(e){
   }catch(err){
     console.error(err);
     $("#subStatus").textContent="字幕读取失败";
-    alert("字幕读取失败");
+    alert("字幕读取失败："+(err?.message||err));
   }
 };
 
@@ -5165,7 +5165,7 @@ function renderSentenceCuts(){
     $("#sentenceCutStatus").textContent="播放到切点时点「分割」";$("#matchChineseStatus").textContent="";
   }
   const cue=subs[current];
-  $("#phraseAdjustMode").disabled=!activePhraseTarget();
+  $("#phraseAdjustMode").disabled=!(activePhraseTarget()||cutState.textTarget!==null);
   cutState.ends=cutState.ends.filter(time=>cue && time>cue.start && time<cue.end);
   const partCount=cutState.ends.length ? cutState.ends.length+1 : 0;
   const row=$("#sentenceCutNumbers");
@@ -5210,7 +5210,8 @@ function renderSentenceCuts(){
     if(phraseChinese(p))el.appendChild(document.createTextNode('\n'+phraseChinese(p)));
     el.onclick=()=>{if(chosen){cutState.textTarget=null;cutState.textBoundary=null;}else selectTextCut(i,null);renderSentenceCuts();};list.append(el);
   });
-  $("deleteSentenceCuts").disabled=!(activePhraseTarget()||cutState.textTarget!==null);
+  $("#deleteSentenceCuts").disabled=!(activePhraseTarget()||cutState.textTarget!==null);
+  $("#addSentenceCut").disabled=!(playerReady||cutState.textTarget!==null);
   syncTimeEditor(true);
   updatePlayCurrentButtonState();
 }
@@ -5506,6 +5507,7 @@ function toggleSelectedCutPlayback(){
   updateCutPlaybackButton();
 };
 $("#deleteSentenceCuts").onclick=()=>{
+  if(cutState.textTarget!==null){editTextCut(true,true);return;}
   if(!activePhraseTarget()){$("#sentenceCutStatus").textContent="请先选中要删除的小段";return;}
   const i=cutState.target, parts=sentenceCutParts();
   const lo=i===parts.length-1?i-1:i, hi=lo+1;
@@ -5587,9 +5589,9 @@ function editTextCut(merge,allowPrevious=false){
 }
 function editPhraseStructure(merge){
   if(cutState.textTarget!==null){editTextCut(merge);return;}
-  if(!merge){$("addSentenceCut").click();return;}
+  if(!merge){$("#addSentenceCut").click();return;}
   if(cutState.target===sentenceCutParts().length-1){phraseMessage('没有下一小段');return;}
-  $("deleteSentenceCuts").click();
+  $("#deleteSentenceCuts").click();
 }
 
 renderSentenceCuts();
