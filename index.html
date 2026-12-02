@@ -3781,7 +3781,7 @@ for(let n=1;n<=20;n++){
 cueShiftSelect.value="1";
 const cueWordUndoStack=[];
 function recordCueUndo(){
-  cueWordUndoStack.push({snapshot:subs.map(c=>({text:c.text,start:c.start,end:c.end})),selected:current});
+  cueWordUndoStack.push({snapshot:JSON.parse(JSON.stringify(subs)),selected:current});
   if(cueWordUndoStack.length>100)cueWordUndoStack.shift();
 }
 function restoreCueUndo(){
@@ -3804,6 +3804,7 @@ function englishLineInfo(cue){
   return {lines,idx};
 }
 function transferWords(sourceIndex,targetIndex,fromEnd,toStart,count){
+  if(learningPart()){transferLearningWords(learningIndex+sourceIndex-current,learningIndex+targetIndex-current,fromEnd,toStart,count);return;}
   if(activePhraseTarget()||cutState.textTarget!==null){
     const i=cutState.textTarget??cutState.target;
     return transferPhraseWords(i+sourceIndex-current,i+targetIndex-current,fromEnd,toStart,count);
@@ -3836,6 +3837,7 @@ document.getElementById("cueShiftLater").addEventListener("click",()=>transferWo
 document.getElementById("absorbPrevWord").addEventListener("click",()=>transferWords(current-1,current,true,true,1));
 document.getElementById("absorbNextWord").addEventListener("click",()=>transferWords(current+1,current,false,false,1));
 document.getElementById("undoWordChange").addEventListener("click",()=>{
+  if(learningPart()){undoLearningEdit();return;}
   const status=document.getElementById("cueShiftStatus");
   if(activePhraseTarget()||cutState.textTarget!==null){undoPhraseEdit();return;}
   status.textContent=restoreCueUndo()?"已撤销上一次修改（文字或时间）":"没有可以撤销的操作";
@@ -3922,7 +3924,7 @@ function setEditedTime(field,candidate){
     status.textContent=part ? "请输入有效时间，小段至少保留 40 毫秒" : "请输入有效时间，开始必须早于结束";
     return;
   }
-  if(part?.learning){part[field]=candidate;stopLearning();scheduleSubtitleSave();renderLearning(true);syncTimeEditor(true);return;}
+  if(part?.learning){rememberLearningEdit();part[field]=candidate;stopLearning();scheduleSubtitleSave();renderLearning(true);syncTimeEditor(true);return;}
   if(part){
     if(cutState.run){
       cancelSentencePlay();
@@ -4288,16 +4290,18 @@ $("#playCurrent").onclick=function(){
 
 const cueEditUndoStack=[];
 function rememberCueEditUndo(){
-  cueEditUndoStack.push({subs:subs.map(x=>({...x})),current});
+  cueEditUndoStack.push({subs:JSON.parse(JSON.stringify(subs)),current});
   if(cueEditUndoStack.length>20)cueEditUndoStack.shift();
 }
 $("#finishCueEdit").addEventListener("click",()=>{
+  if(learningPart()){saveSubtitlesNow();learningEditHistory.delete(subs[current]);phraseMessage("已完成并保存语块调整");return;}
   if(activePhraseTarget()||cutState.textTarget!==null){saveSentenceCuts();cueEditMessage("已保存小段调整，完整字幕不变");return;}
   saveSubtitlesNow();
   cueEditUndoStack.length=0;
   cueEditMessage("已完成编辑并保存字幕");
 });
 $("#undoCueEdit").addEventListener("click",()=>{
+  if(learningPart()){undoLearningEdit();return;}
   if(activePhraseTarget()||cutState.textTarget!==null){undoPhraseEdit();return;}
   const prior=cueEditUndoStack.pop();
   if(!prior){cueEditMessage("没有可撤销的分割或合并操作");return;}
@@ -4369,7 +4373,8 @@ function automaticCueCut(text,target,pauses){
 }
 
 function splitCueAtCurrent(){
-  if(activePhraseTarget()||cutState.textTarget!==null){editPhraseStructure(false);return;}
+  if(typeof learningPart==="function"&&learningPart()){splitLearningPart();return;}
+  if(cutState.textTarget!==null||(cutState.key===sentenceCutKey()&&cutState.selected.size)){editPhraseStructure(false);return;}
   if(!subs.length||!subs[current]){cueEditMessage("请先导入字幕");return;}
   const i=current,old=subs[i];
   const duration=Number(old.end)-Number(old.start);
@@ -4418,6 +4423,7 @@ function commitCueSplit(i,old,cutTime,left,right,keepFull){
   cueEditMessage(`第 ${i+1} 句已分成两句，分割时间 ${fmt(time)}${keepFull?"；找不到合适的文字切点，两段保留全文":""}；可点「撤销」恢复`);
 }
 function mergeCueWithNext(){
+  if(learningPart()){mergeLearningNext();return;}
   if(cutState.textTarget!==null){editTextCut(true);return;}
   if(cutState.key===sentenceCutKey() && cutState.selected.size){
     if(!activePhraseTarget()){cueEditMessage("没有下一小段可以合并");return;}
@@ -5389,16 +5395,18 @@ function monitorSentenceCuts(time){
 }
 
 $("#addSentenceCut").onclick=()=>{
+  if(typeof learningPart==="function"&&learningPart()){splitLearningPart();return;}
   renderSentenceCuts();
   const cue=subs[current];
   if(cutState.textTarget!==null){editTextCut(false);return;}
+  if(!cutState.selected.size){splitCueAtCurrent();return;}
   if(!playerReady||!cue)return;
   const parts=sentenceCutParts();
   const playhead=now();
   const run=cutState.run;
-  let index=run?.key===cutState.key && !run.resumeAt ? run.indices[run.position] : -1;
+  let index=cutState.target!==null&&cutState.selected.has(cutState.target)?cutState.target:-1;
   if(index<0 && cutState.selected.size===1)index=[...cutState.selected][0];
-  if(index<0)index=parts.findIndex(part=>playhead>=part.start && playhead<part.end);
+  if(index<0)index=[...cutState.selected].at(-1)??-1;
   if(index<0 && !cutState.ends.length)index=0;
   if(index<0){
     $("#sentenceCutStatus").textContent="请先选择要分割的小段";
@@ -5624,6 +5632,7 @@ function transferPhraseWords(a,b,fromEnd,toStart,count){
   saveSentenceCuts();phraseMessage("已移动 "+k+" 词；完整字幕和时间不变");
 }
 function selectTextCut(i,k){
+  if(typeof deselectLearning==="function")deselectLearning();
   cancelSentencePlay();if(playerReady)pause();cutState.selected.clear();cutState.target=null;cutState.textTarget=i;cutState.textBoundary=k;
 }
 function editTextCut(merge,allowPrevious=false){
@@ -5670,6 +5679,36 @@ $('ycTxt').onclick=()=>download('youtube-comments.txt',plain(),'text/plain;chars
 
 <script>
 var learningCue=null, learningIndex=-1, learningRun=null, learningUndo=new WeakMap(), learningSelected=new Set();
+
+var learningEditHistory=new WeakMap();
+function rememberLearningEdit(){const cue=subs[current];if(!cue?._learning)return;const h=learningEditHistory.get(cue)||[];h.push({chunks:JSON.parse(JSON.stringify(cue._learning.chunks)),index:learningIndex});if(h.length>100)h.shift();learningEditHistory.set(cue,h);}
+function refreshLearningEdit(i,msg){stopLearning();cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();learningSelected.clear();learningIndex=i;if(i>=0)learningSelected.add(i);renderLearning(true);syncTimeEditor(true);saveSubtitlesNow();phraseMessage(msg);$('#chunkStatus').textContent=msg;}
+function undoLearningEdit(){const cue=subs[current],old=learningEditHistory.get(cue)?.pop();if(!old){phraseMessage('没有可撤销的语块调整');return;}cue._learning.chunks=old.chunks;refreshLearningEdit(old.index,'已撤销语块调整');}
+function mergeLearningNext(){const chunks=subs[current]._learning.chunks,i=learningIndex,a=chunks[i],b=chunks[i+1];if(!b){phraseMessage('没有下一语块可以合并');return;}rememberLearningEdit();const ipa=a.ipa&&b.ipa?'/'+[a.ipa,b.ipa].map(x=>x.replace(/^\/|\/$/g,'')).join(' ')+'/':'';chunks.splice(i,2,{...a,en:[a.en,b.en].filter(Boolean).join(' '),zh:a.zh===b.zh?a.zh:a.zh+b.zh,ipa,end:Math.max(a.end,b.end)});refreshLearningEdit(i,'已合并下一语块，完整字幕不变');}
+function transferLearningWords(a,b,fromEnd,toStart,count){const chunks=subs[current]._learning.chunks,src=chunks[a],dst=chunks[b];if(!src||!dst){phraseMessage('没有相邻语块可调整');return;}const mode=$('#phraseAdjustMode').value,n=Math.max(1,Number(count)||1);const units=mode==='zh'?chineseMoveUnits(src.zh):src.en.trim().split(/\s+/).filter(Boolean);if(!units.length){phraseMessage('来源语块没有可移动内容');return;}rememberLearningEdit();const k=Math.min(n,units.length),moved=fromEnd?units.splice(-k):units.splice(0,k);if(mode==='zh'){src.zh=units.join('');dst.zh=toStart?moved.join('')+dst.zh:dst.zh+moved.join('');}else{const dest=dst.en.trim().split(/\s+/).filter(Boolean);const ipa=x=>String(x||'').replace(/^\/|\/$/g,'').trim().split(/\s+/).filter(Boolean);const si=ipa(src.ipa),di=ipa(dst.ipa);if(si.length===units.length+k&&di.length===dest.length){const mi=fromEnd?si.splice(-k):si.splice(0,k);src.ipa=si.length?'/'+si.join(' ')+'/':'';dst.ipa='/'+(toStart?[...mi,...di]:[...di,...mi]).join(' ')+'/';}else{src.ipa='';dst.ipa='';}src.en=units.join(' ');dst.en=(toStart?[...moved,...dest]:[...dest,...moved]).join(' ');if(mode==='sync'){const lo=chunks[Math.min(a,b)],hi=chunks[Math.max(a,b)],aligned=alignPhraseChinese([lo.en,hi.en],lo.zh+hi.zh);lo.zh=phraseChinese(aligned[0]);hi.zh=phraseChinese(aligned[1]);}}refreshLearningEdit(learningIndex,'已移动语块文字，时间及完整字幕不变');}
+
+function splitLearningPart(){
+ const cue=subs[current], p=learningPart(), i=learningIndex;
+ const status=m=>{document.getElementById('chunkStatus').textContent=m;cueEditMessage(m);};
+ if(!p)return;
+ if(!playerReady){status('请先加载视频');return;}
+ const t=Math.round(now()*1000)/1000;
+ if(t<p.start+.08||t>p.end-.08){status('请将播放位置移到选中语块内部再分割');return;}
+ const words=p.en.trim().split(/\s+/);
+ if(words.length<2){status('至少需要两个英文单词才能分割语块');return;}
+ const ratio=(t-p.start)/(p.end-p.start), k=Math.max(1,Math.min(words.length-1,Math.round(words.length*ratio)));
+ const ipa=String(p.ipa||'').replace(/^\/|\/$/g,'').trim().split(/\s+/);
+ const aligned=ipa.length===words.length&&p.ipa;
+ const left={...p,en:words.slice(0,k).join(' '),end:t,ipa:aligned?'/'+ipa.slice(0,k).join(' ')+'/':'',zh:p.zh};
+ const right={...p,en:words.slice(k).join(' '),start:t,ipa:aligned?'/'+ipa.slice(k).join(' ')+'/':'',zh:p.zh};
+ rememberLearningEdit();
+ stopLearning();cancelSentencePlay();cancelSegmentPlay();pause();
+ const chunks=cue._learning.chunks.slice();chunks.splice(i,1,left,right);
+ cue._learning={...cue._learning,chunks};
+ learningSelected.clear();learningSelected.add(i);learningIndex=i;
+ renderLearning(true);syncTimeEditor(true);saveSubtitlesNow();
+ status('已分割语块；中文暂保留原译文'+(aligned?'':'，音标待重新绑定')+'；可在字幕调整中撤销');
+}
 function learningPart(){return learningCue===subs[current]&&learningIndex>=0?learningCue?._learning?.chunks?.[learningIndex]:null;}
 function stopLearning(){if(learningRun){learningRun=null;if(playerReady)pause();}const b=document.getElementById("chunkPlay");if(b)b.textContent="播放";}
 function deselectLearning(){stopLearning();learningSelected.clear();learningIndex=-1;renderLearning(true);}
