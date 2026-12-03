@@ -2313,11 +2313,12 @@ function ensureNativePlayer(){
     if(currentSourceType!=="direct"&&currentSourceType!=="local"&&currentSourceType!=="audio")return;
     playerReady=true;setPlayerEnabled(true);applySpeed();startMonitor();loadSegmentsFromLocal();
     restorePlaybackPosition();
+    if(!video.paused)guardNativeSingleSentence(video.currentTime);
     $("#videoStatus").textContent=`视频已加载：${nativeSourceName}`;
     if(currentSourceType==="direct")setTimeout(()=>autoSaveCurrentVideo(true),100);
   });
   video.addEventListener("play",()=>{
-    // 自定义分段已停用：不接管系统媒体快捷键。
+    guardNativeSingleSentence(video.currentTime);
     $("#togglePlay").textContent="⏸ 暂停";
     updatePlayCurrentButtonState();
     startMonitor();
@@ -2347,7 +2348,10 @@ function ensureNativePlayer(){
       monitorSentenceCuts(t);
       return;
     }
-    if(Date.now()>programmaticSeekUntil)syncCaptionsAfterUserSeek(t);
+    if(Date.now()>programmaticSeekUntil){
+      syncCaptionsAfterUserSeek(t);
+      if(!video.paused)guardNativeSingleSentence(t);
+    }
   });
   video.addEventListener("error",()=>{
     if(currentSourceType!=="direct"&&currentSourceType!=="local"&&currentSourceType!=="audio")return;
@@ -2446,7 +2450,8 @@ function createOrLoadVideo(id){
           e.data===YT.PlayerState.PLAYING ? "⏸ 暂停" : "▶️ 播放";
         updatePlayCurrentButtonState();
         if(e.data===YT.PlayerState.PLAYING){
-          // 自定义分段已停用：不接管系统媒体快捷键。
+          guardNativeSingleSentence(now());
+          updatePlayCurrentButtonState();
           startMonitor();
           // 自定义分段同步已停用。
         }
@@ -2458,7 +2463,12 @@ function createOrLoadVideo(id){
           setTimeout(()=>{
             if(currentSourceType!=="youtube"||!playerReady||timeBeforeBuffer===null)return;
             const t=now();
-            if(Math.abs(t-timeBeforeBuffer)>0.35)syncCaptionsAfterUserSeek(t);
+            if(Date.now()<=programmaticSeekUntil) return;
+            if(Math.abs(t-timeBeforeBuffer)>0.35 &&
+               !singleSentenceBoundaryReached(t)){
+              syncCaptionsAfterUserSeek(t);
+              if(isPlaying())guardNativeSingleSentence(t);
+            }
           },120);
         }
       },
@@ -2750,14 +2760,23 @@ $("#forward").onclick=function(){
   seekByStep(Number($("#forwardStep").value)||1);
 };
 $("#togglePlay").onclick=function(){
-  if($("#sentenceAutoMode").value==="cut"){
+  const mode=$("#sentenceAutoMode").value;
+  if(typeof learningPart==="function"&&learningPart()){
+    toggleLearning();
+    return;
+  }
+  if(mode==="cut"&&cutState?.selected.size){
     toggleSelectedCutPlayback();
+    return;
+  }
+  if(subs[current]&&mode!=="continuous"){
+    $("#playCurrent").click();
     return;
   }
   const wasPlaying=isPlaying();
   cancelSegmentPlay();
   cancelSentencePlay();
-  // 普通“播放/暂停”永远按视频当前位置工作，不继承“播放本段”的起止点和延迟任务。
+  // 只有连续播放或没有字幕时，这个按钮才直接按媒体进度播放。
   const currentTime=now();
   syncSegmentCaptionToVideoTime(currentTime,true);
   syncSubtitleToVideoTime(currentTime);
@@ -4038,6 +4057,7 @@ function preciseSeekTo(target){
   target=Math.max(0,Number.isFinite(duration)&&duration>0?Math.min(target,duration):target);
   syncCaptionsAfterUserSeek(target);
   seek(target);
+  if(isPlaying())guardNativeSingleSentence(target);
   lastMonitoredTime=target;lastMonitorWallTime=Date.now();
   $("#preciseTime").value=fmt(target).replace(",",".");
   status.textContent="已定位到 "+$("#preciseTime").value;
@@ -4098,9 +4118,40 @@ function enforceSingleSentenceMode(){
   mode.dispatchEvent(new Event("change"));
 }
 
+// Honor single-cue mode even when the media's own play button starts playback.
+function guardNativeSingleSentence(time){
+  if($("#sentenceAutoMode").value!=="single"||!playerReady||!subs.length||
+     playSentenceMode||sentenceStartTimer||sentenceAutoTimer||sentenceEndHandling||
+     segmentPlayMode||cutState?.run||(typeof learningRun!=="undefined"&&learningRun))return;
+  const index=sentenceCaptionLocked&&subs[lockedSentenceIndex]
+    ? lockedSentenceIndex : subtitleIndexAtTime(time);
+  const cue=subs[index];
+  if(!cue)return;
+  sentencePlaybackGeneration++;
+  sentenceHardStopIndex=-1;
+  sentenceHardStopGeneration=-1;
+  sentenceRunPlayCount=0;
+  sentenceCaptionLocked=true;
+  lockedSentenceIndex=index;
+  playSentenceMode=true;
+  playbackCountMode="sentence";
+  if(time<cue.start||time>=cue.end-0.025)seekKeepingSentence(cue.start,index);
+  else{current=index;updateTop();}
+  $("#sentenceStatus").textContent=`▶️ 播放第${index+1}句 · 句尾自动停止`;
+  updatePlayCurrentButtonState();
+}
+
+function singleSentenceBoundaryReached(time){
+  return $("#sentenceAutoMode").value==="single"&&sentenceCaptionLocked&&
+    !!subs[lockedSentenceIndex]&&
+    (playSentenceMode||sentenceEndHandling||sentenceHardStopIndex===lockedSentenceIndex)&&
+    time>=subs[lockedSentenceIndex].end-0.025;
+}
+
 function playSelectedSentence(resetRunCount=true){
   const mode=$("#sentenceAutoMode").value;
   if(mode==="cut"||!playerReady||!subs[current])return;
+  if(typeof stopLearning==="function")stopLearning();
   if(cutState)clearSentenceCutRun();
   const generation=++sentencePlaybackGeneration;
   sentenceEndHandling=false;
@@ -4134,6 +4185,17 @@ function playSelectedSentence(resetRunCount=true){
 function toggleSelectedSentencePlayback(){
   if(!playerReady||!subs.length)return;
   const sameLockedSentence=sentenceCaptionLocked&&lockedSentenceIndex===current&&!!subs[current];
+
+  // 等待下一遍期间也应能停止自动重播。
+  if(sameLockedSentence&&sentenceAutoTimer){
+    const index=current;
+    cancelSentencePlay();
+    pause();
+    sentenceCaptionLocked=true;
+    lockedSentenceIndex=index;
+    $("#sentenceStatus").textContent=`⏸ 已停止重复第${index+1}句`;
+    return;
+  }
 
   // 在尚未开始播放的短暂定位阶段再次按下，也按“暂停本句”处理。
   if(sameLockedSentence&&sentenceStartTimer){
@@ -4742,23 +4804,20 @@ function startMonitor(){
     // 自定义分段字幕同步已停用。
 
     // YouTube 没有独立的 seeked 事件：时间变化明显超过正常播放量时，视为拖动进度条。
-    if(currentSourceType==="youtube" && wallNow>programmaticSeekUntil && previousTime!==null){
+    if(currentSourceType==="youtube" && wallNow>programmaticSeekUntil && previousTime!==null &&
+       !singleSentenceBoundaryReached(t)){
       const expectedMove=isPlaying()?Math.max(0.7,elapsed*2.6):0.35;
-      if(Math.abs(t-previousTime)>expectedMove)syncCaptionsAfterUserSeek(t);
+      if(Math.abs(t-previousTime)>expectedMove){
+        syncCaptionsAfterUserSeek(t);
+        if(isPlaying())guardNativeSingleSentence(t);
+      }
     }
 
     // 分段播放不依赖字幕；没有导入字幕时也必须按结束点停止。
     if(!subs.length)return;
 
     // 本句句尾硬保护：即使 Safari 的 pause 异步延迟，仍不允许跨句播放。
-    if(sentenceCaptionLocked && lockedSentenceIndex>=0 && subs[lockedSentenceIndex] &&
-       $("#sentenceAutoMode").value==="single" &&
-       (playSentenceMode || sentenceEndHandling || sentenceHardStopIndex===lockedSentenceIndex)){
-      const boundary=subs[lockedSentenceIndex].end;
-      if(t>=boundary-0.025 && (isPlaying() || playSentenceMode)){
-        pause();
-      }
-    }
+    if(singleSentenceBoundaryReached(t) && (isPlaying() || playSentenceMode))pause();
 
     if(playSentenceMode && !sentenceEndHandling && lockedSentenceIndex>=0 && subs[lockedSentenceIndex]){
       const sentence=subs[lockedSentenceIndex];
