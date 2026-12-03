@@ -695,10 +695,11 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
     <label>开始时间<input id="activeCueStart" class="timeinput" type="text" aria-label="开始时间"></label>
     <label>时间调整数值<select id="cueTimeStep" aria-label="每次调整的毫秒数"></select></label>
     <label>结束时间<input id="activeCueEnd" class="timeinput" type="text" aria-label="结束时间"></label>
-    <div class="cue-time-pair"><button type="button" class="secondary" id="cueStartMinus">−</button><button type="button" class="secondary" id="cueStartPlus">＋</button></div>
+    <div class="cue-time-pair"><button type="button" class="secondary" id="cueStartMinus" aria-keyshortcuts="T" aria-label="减少开始时间" title="减少开始时间（T）">−</button><button type="button" class="secondary" id="cueStartPlus" aria-keyshortcuts="R" aria-label="增加开始时间" title="增加开始时间（R）">＋</button></div>
     <button class="needsPlayer" id="cueTogglePlay">播放／暂停</button>
-    <div class="cue-time-pair"><button type="button" class="secondary" id="cueEndMinus">−</button><button type="button" class="secondary" id="cueEndPlus">＋</button></div>
+    <div class="cue-time-pair"><button type="button" class="secondary" id="cueEndMinus" aria-keyshortcuts="U" aria-label="减少结束时间" title="减少结束时间（U）">−</button><button type="button" class="secondary" id="cueEndPlus" aria-keyshortcuts="Y" aria-label="增加结束时间" title="增加结束时间（Y）">＋</button></div>
   </div>
+  <div class="small">键盘：R 开始＋ · T 开始− · Y 结束＋ · U 结束−</div>
   <div id="cueTimeStatus" class="status" aria-live="polite"></div>
 </div>
 <div class="card" id="tencentMatchSettingsCard">
@@ -4592,12 +4593,19 @@ if(isAppleTouchDevice){
   keyboardBridge.addEventListener("input",()=>{keyboardBridge.value="";});
 }
 
+const cueShortcutLabels={
+  KeyQ:"分割",KeyW:"合并",KeyE:"本句切割",
+  KeyR:"开始时间＋",KeyT:"开始时间−",KeyY:"结束时间＋",KeyU:"结束时间−"
+};
+
 function normalizeShortcutCode(e){
   // 某些蓝牙小键盘只报告字母或旧式键码。
   const letter=e.key?.toLowerCase();
-  if(e.code==="KeyQ"||letter==="q"||(!e.code&&e.keyCode===81))return "KeyQ";
-  if(e.code==="KeyW"||letter==="w"||(!e.code&&e.keyCode===87))return "KeyW";
-  if(e.code==="KeyE"||letter==="e"||(!e.code&&e.keyCode===69))return "KeyE";
+  const keyCode=e.keyCode||e.which||0;
+  for(const code of Object.keys(cueShortcutLabels)){
+    const char=code.slice(3);
+    if(e.code===code||letter===char.toLowerCase()||(!e.code&&keyCode===char.charCodeAt(0)))return code;
+  }
   if(e.code){
     // 部分 iPhone/iPad 会把外接小键盘数字报告成 Digit，桥接状态下统一按小键盘处理。
     if(isAppleTouchDevice && keyboardBridge && e.target===keyboardBridge){
@@ -4632,11 +4640,11 @@ function normalizeShortcutCode(e){
   return "";
 }
 
-// 长按分割或合并时，拦截重复按键，避免重复编辑或输入字母。
+// 长按字幕编辑快捷键时，拦截重复按键，避免重复编辑或输入字母。
 const heldCueShortcuts=new Set();
 function handleHardwareShortcut(e){
   const code=normalizeShortcutCode(e);
-  const cueShortcut=code==="KeyQ"||code==="KeyW"||code==="KeyE";
+  const cueShortcut=Object.prototype.hasOwnProperty.call(cueShortcutLabels,code);
   if(cueShortcut&&e.repeat&&heldCueShortcuts.has(code)){
     e.preventDefault();
     e.stopPropagation();
@@ -4664,6 +4672,10 @@ function handleHardwareShortcut(e){
     KeyQ:()=>$("#splitCurrentCue").click(),
     KeyW:()=>$("#mergeNextCue").click(),
     KeyE:()=>$("#addSentenceCut").click(),
+    KeyR:()=>$("#cueStartPlus").click(),
+    KeyT:()=>$("#cueStartMinus").click(),
+    KeyY:()=>$("#cueEndPlus").click(),
+    KeyU:()=>$("#cueEndMinus").click(),
     ArrowUp:()=>adjustPlayerVolume(2),
     ArrowDown:()=>adjustPlayerVolume(-2)
   };
@@ -4678,7 +4690,7 @@ function handleHardwareShortcut(e){
   if(isAppleTouchDevice && keyboardBridge && target===keyboardBridge){
     keyboardBridge.value="";
     if(keyboardBridgeBadge){
-      const label=code==="KeyQ"?"分割":code==="KeyW"?"合并":code==="KeyE"?"本句切割":code;
+      const label=cueShortcut ? cueShortcutLabels[code] : code;
       keyboardBridgeBadge.textContent="⌨️ 小键盘：已响应 "+label;
     }
   }
