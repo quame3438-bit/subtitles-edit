@@ -209,7 +209,8 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .current-cue-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr) repeat(4,minmax(0,1fr));gap:3px;align-items:center;margin-top:3px}
 .current-cue-footer button{width:100%;min-width:0;height:30px;padding:0;font-size:clamp(10px,3vw,14px);white-space:nowrap;border-radius:7px}
 .current-cue-footer #currentMeta{grid-column:5;text-align:center;white-space:nowrap;font-size:clamp(10px,3vw,13px)}
-.current-cue-footer #deleteCurrentSmart{grid-column:10}
+.current-cue-footer #deleteCurrentSmart{grid-column:9}
+.current-cue-footer #undoCurrentSmart{grid-column:10}
 </style>
 <script src="https://www.youtube.com/iframe_api"></script>
 </head>
@@ -281,7 +282,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
   <div id="subtitleWrap" class="subtitle-wrap">
     <div id="currentSubtitle" class="subtitle">字幕会显示在这里</div>
   </div>
-  <div class="current-cue-footer"><button type="button" class="secondary" title="吸收上一句词" aria-label="吸收上一句词" onclick="document.getElementById('absorbPrevWord').click()">⬅吸</button><button type="button" class="secondary" title="吸收下一句词" aria-label="吸收下一句词" onclick="document.getElementById('absorbNextWord').click()">吸➡</button><button type="button" class="secondary" title="句首减" aria-label="句首减" onclick="document.getElementById('cueShiftEarlier').click()">−首</button><button type="button" class="secondary" title="句末减" aria-label="句末减" onclick="document.getElementById('cueShiftLater').click()">末−</button><div id="currentMeta" class="small">0 / 0</div><button type="button" class="secondary" id="deleteCurrentSmart">删除</button></div>
+  <div class="current-cue-footer"><button type="button" class="secondary" title="吸收上一句词" aria-label="吸收上一句词" onclick="document.getElementById('absorbPrevWord').click()">⬅吸</button><button type="button" class="secondary" title="吸收下一句词" aria-label="吸收下一句词" onclick="document.getElementById('absorbNextWord').click()">吸➡</button><button type="button" class="secondary" title="句首减" aria-label="句首减" onclick="document.getElementById('cueShiftEarlier').click()">−首</button><button type="button" class="secondary" title="句末减" aria-label="句末减" onclick="document.getElementById('cueShiftLater').click()">末−</button><div id="currentMeta" class="small">0 / 0</div><button type="button" class="secondary" id="deleteCurrentSmart">删除</button><button type="button" class="secondary" id="undoCurrentSmart">撤销</button></div>
   <div class="controls"></div>
 </div>
 
@@ -5810,10 +5811,20 @@ for(const el of document.querySelectorAll('.analysis-box')){el.addEventListener(
 window.addEventListener('resize',()=>document.querySelectorAll('.analysis-box').forEach(resizeAnalysis));
 renderLearning(true);
 
+ document.getElementById('undoCurrentSmart').onclick=()=>{
+ const prior=cueEditUndoStack.pop();
+ if(!prior){cueEditMessage('没有可撤销的操作');return;}
+ cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();
+ subs=prior.subs;current=Math.min(prior.current,Math.max(0,subs.length-1));
+ learningSelected.clear();learningIndex=-1;cutState.key=null;
+ renderAll();renderSentenceCuts();renderLearning(true);syncTimeEditor(true);saveSubtitlesNow();
+ cueEditMessage('已撤销上一步删除、分割或合并');
+ };
  document.getElementById('deleteCurrentSmart').onclick=()=>{
  const cue=subs[current];if(!cue)return;
  const lp=learningPart(), textIndex=cutState.textTarget, timed=activePhraseTarget();
  const i=lp?learningIndex:textIndex!==null?textIndex:timed?cutState.target:-1;
+ if(cutState.key===sentenceCutKey())cue._sentenceCuts=JSON.parse(JSON.stringify({ends:cutState.ends,phrases:cutState.phrases,overrides:cutState.overrides}));
  rememberCueEditUndo();cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();
  if(i<0){removeSub(current);cueEditMessage('已删除当前整句');return;}
  if(lp){cue._learning.chunks.splice(i,1);learningSelected.clear();learningIndex=-1;renderLearning(true);syncTimeEditor(true);saveSubtitlesNow();phraseMessage('已删除选中语块，完整字幕不变');return;}
