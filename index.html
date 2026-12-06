@@ -769,33 +769,18 @@ function initCollapsibleCards(){
   const cards=Array.from(document.querySelectorAll(".wrap > .card"));
   // 仅用 CSS order 改变视觉顺序，不移动播放器或字幕节点。
   const priority=[
-    ["#localVideoFile",1],     // 加载视频
-    ["#srtFile",2],            // 导入字幕
-    ["#rewindStep",3],         // 播放设置
-    ["#subtitleDetailEditorCard",4], // 字幕编辑
-    ["#subtitleAdjustCard",4.5], // 字幕调整
-    ["#nativePlayer",5],       // 视频播放
-    ["#timeSubtitlePlayCard",6],
-    ["#sentenceAutoMode",7]    // 播放模式设置
+    "#localVideoFile", "#srtFile", "#nativePlayer", "#currentSubtitle",
+    "#chunkCard", "#gptAnalysisCard", "#subtitleAdjustCard", "#sentenceCutCard",
+    "#segmentTransportCard", "#cueTimeCard", "#doubaoAnalysisCard",
+    "#rewindStep", "#subtitleDetailEditorCard", "#timeSubtitlePlayCard",
+    "#sentenceAutoMode", "#tencentMatchSettingsCard"
   ];
-  let remainder=8;
+  let remainder=priority.length+1;
   cards.forEach(card=>{
-    let rank=0;
-    if(card.id==="subtitleDetailEditorCard")rank=4;
-    else if(card.id==="subtitleAdjustCard")rank=4.5;
-    else if(card.querySelector("#localVideoFile"))rank=1;
-    else if(card.querySelector("#srtFile"))rank=2;
-    else if(card.querySelector("#rewindStep"))rank=3;
-    else if(card.querySelector("#nativePlayer"))rank=5;
-    else if(card.id==="timeSubtitlePlayCard")rank=6;
-    else if(card.id==="segmentTransportCard")rank=6.5;
-    else if(card.querySelector("#sentenceAutoMode"))rank=7;
-    else if(card.id==="sentenceCutCard")rank=7.4;
-    else if(card.id==="gptAnalysisCard")rank=7.41;else if(card.id==="doubaoAnalysisCard")rank=7.42;else if(card.id==="chunkCard")rank=7.43;else if(card.id==="cueTimeCard")rank=7.5;
-    else if(card.id==="tencentMatchSettingsCard")rank=7.6;
-    card.style.order=String(rank||remainder++);
+    const rank=priority.findIndex(selector=>card.matches(selector)||card.querySelector(selector));
+    card.style.order=String(rank<0?remainder++:rank+1);
   });
-  const ORDER_KEY="ytCustomCardOrder:v2";
+  const ORDER_KEY="ytCustomCardOrder:v3";
   const movable=cards.filter(c=>!c.hidden && c.id!=="disabledSegmentCard");
   movable.forEach((c,i)=>{if(!c.dataset.cardOrderKey)c.dataset.cardOrderKey=c.id||"module_"+cards.indexOf(c);});
   try{
