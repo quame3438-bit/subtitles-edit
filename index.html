@@ -204,6 +204,10 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 /* 统一所有模块的移动箭头尺寸，禁止压缩 */
 .card .card-collapse-toggle .card-move-actions{flex:0 0 77px;gap:5px;justify-content:flex-end}
 .card .card-collapse-toggle .card-move-actions button{flex:0 0 36px;width:36px;min-width:36px;height:30px;padding:0;font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center}
+
+.header-tools.current-cue-tools{grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
+.header-tools.current-cue-tools button{font-size:clamp(8px,2.3vw,12px);padding:0;letter-spacing:-.3px}
+@media(max-width:480px){.card-collapse-toggle:has(.current-cue-tools){gap:2px}.card-collapse-toggle:has(.current-cue-tools) .collapse-title{font-size:10px}.card-collapse-toggle:has(.current-cue-tools) .triangle{width:10px;flex:0 0 10px}.card-collapse-toggle:has(.current-cue-tools) .current-cue-tools button{font-size:9px;letter-spacing:-.6px}}
 </style>
 <script src="https://www.youtube.com/iframe_api"></script>
 </head>
@@ -271,7 +275,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 </div>
 
 <div class="card">
-  <b>当前字幕</b><div class="header-tools"><button class="secondary" id="gptJump">GPT</button><button class="secondary" id="doubaoJump">豆包</button><button type="button" class="secondary" onclick="document.getElementById('splitCurrentCue').click()">分割</button><button type="button" class="secondary" onclick="document.getElementById('mergeNextCue').click()">下合</button></div>
+  <b>当前字幕</b><div class="header-tools current-cue-tools"><button class="secondary" id="gptJump">GPT</button><button class="secondary" id="doubaoJump">豆包</button><button type="button" class="secondary" onclick="document.getElementById('splitCurrentCue').click()">分割</button><button type="button" class="secondary" onclick="document.getElementById('mergeNextCue').click()">下合</button><button type="button" class="secondary" title="吸收上一句词" aria-label="吸收上一句词" onclick="document.getElementById('absorbPrevWord').click()">⬅吸</button><button type="button" class="secondary" title="吸收下一句词" aria-label="吸收下一句词" onclick="document.getElementById('absorbNextWord').click()">吸➡</button><button type="button" class="secondary" title="句首减" aria-label="句首减" onclick="document.getElementById('cueShiftEarlier').click()">−首</button><button type="button" class="secondary" title="句末减" aria-label="句末减" onclick="document.getElementById('cueShiftLater').click()">末−</button></div>
   <div id="subtitleWrap" class="subtitle-wrap">
     <div id="currentSubtitle" class="subtitle">字幕会显示在这里</div>
   </div>
