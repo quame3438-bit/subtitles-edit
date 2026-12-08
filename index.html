@@ -209,7 +209,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .current-cue-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr) repeat(4,minmax(0,1fr));gap:3px;align-items:center;margin-top:3px}
 .current-cue-footer button{width:100%;min-width:0;height:30px;padding:0;font-size:clamp(10px,3vw,14px);white-space:nowrap;border-radius:7px}
 .current-cue-footer #currentMeta{grid-column:5;text-align:center;white-space:nowrap;font-size:clamp(10px,3vw,13px)}
-.current-cue-footer #deleteCurrentSmart{grid-column:9}
+#currentInlineText{width:100%;min-height:90px;resize:vertical;font-size:16px;text-align:center;white-space:pre-wrap} .current-cue-footer #editCurrentInline{grid-column:7}.current-cue-footer #finishCurrentInline{grid-column:8}.current-cue-footer #deleteCurrentSmart{grid-column:9}
 .current-cue-footer #undoCurrentSmart{grid-column:10}
 #chunkList .word-line{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0;white-space:normal}#chunkList .word-unit{padding:2px 4px;border-radius:4px}#chunkList .word-unit.lit{background:#ffe082;color:#513600;text-decoration:underline;text-underline-offset:3px}#chunkList .chunk-playing{box-shadow:inset 0 0 0 2px #d4a72c}#chunkList.hide-en .word-en,#chunkList.hide-en .chunk-ipa,#chunkList.hide-zh .word-zh,#chunkList.hide-zh .chunk-zh{display:none} .word-options{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:6px 0}</style>
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -278,11 +278,11 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 </div>
 
 <div class="card">
-  <b>当前字幕</b><div class="header-tools current-cue-tools"><button class="secondary" id="gptJump">GPT</button><button class="secondary" id="doubaoJump">豆包</button><button type="button" class="secondary" onclick="document.getElementById('splitCurrentCue').click()">分割</button><button type="button" class="secondary" onclick="document.getElementById('mergeNextCue').click()">下合</button></div>
+  <b>当前字幕</b><div class="header-tools current-cue-tools"><button class="secondary" id="gptJump">GPT</button><button class="secondary" id="doubaoJump">豆包</button><button type="button" class="secondary" id="splitCurrentInline">分割</button><button type="button" class="secondary" onclick="document.getElementById('mergeNextCue').click()">下合</button></div>
   <div id="subtitleWrap" class="subtitle-wrap">
     <div id="currentSubtitle" class="subtitle">字幕会显示在这里</div>
   </div>
-  <div class="current-cue-footer"><button type="button" class="secondary" title="吸收上一句词" aria-label="吸收上一句词" onclick="document.getElementById('absorbPrevWord').click()">⬅吸</button><button type="button" class="secondary" title="吸收下一句词" aria-label="吸收下一句词" onclick="document.getElementById('absorbNextWord').click()">吸➡</button><button type="button" class="secondary" title="句首减" aria-label="句首减" onclick="document.getElementById('cueShiftEarlier').click()">−首</button><button type="button" class="secondary" title="句末减" aria-label="句末减" onclick="document.getElementById('cueShiftLater').click()">末−</button><div id="currentMeta" class="small">0 / 0</div><button type="button" class="secondary" id="deleteCurrentSmart">删除</button><button type="button" class="secondary" id="undoCurrentSmart">撤销</button></div>
+  <textarea id="currentInlineText" hidden aria-label="编辑当前字幕"></textarea><div class="current-cue-footer"><button type="button" class="secondary" title="吸收上一句词" aria-label="吸收上一句词" onclick="document.getElementById('absorbPrevWord').click()">⬅吸</button><button type="button" class="secondary" title="吸收下一句词" aria-label="吸收下一句词" onclick="document.getElementById('absorbNextWord').click()">吸➡</button><button type="button" class="secondary" title="句首减" aria-label="句首减" onclick="document.getElementById('cueShiftEarlier').click()">−首</button><button type="button" class="secondary" title="句末减" aria-label="句末减" onclick="document.getElementById('cueShiftLater').click()">末−</button><div id="currentMeta" class="small">0 / 0</div><button type="button" class="secondary" id="editCurrentInline">编辑</button><button type="button" class="secondary" id="finishCurrentInline">完成</button><button type="button" class="secondary" id="deleteCurrentSmart">删除</button><button type="button" class="secondary" id="undoCurrentSmart">撤销</button></div>
   <div class="controls"></div>
 </div>
 
@@ -5825,6 +5825,29 @@ for(const [id,fn] of [['prev',()=>navigateLearning(-1)],['next',()=>navigateLear
 for(const el of document.querySelectorAll('.analysis-box')){el.addEventListener('focus',()=>{const cue=subs[current];if(cue)learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));});el.addEventListener('input',()=>{const cue=subs[current];if(cue){if(!learningUndo.has(cue))learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[el.id==='gptAnalysis'?'gpt':'doubao']=el.value;el.dataset.savedValue=el.value;scheduleSubtitleSave();}resizeAnalysis(el);});if(typeof ResizeObserver!=='undefined'){let width=-1;new ResizeObserver(()=>{if(el.offsetWidth!==width){width=el.offsetWidth;resizeAnalysis(el);}}).observe(el);}}
 window.addEventListener('resize',()=>document.querySelectorAll('.analysis-box').forEach(resizeAnalysis));
 renderLearning(true);
+
+
+(()=>{
+const ed=document.getElementById('currentInlineText'), display=document.getElementById('subtitleWrap');
+let cue=null;
+function close(){ed.hidden=true;display.hidden=false;cue=null;}
+function save(){if(!cue||subs[current]!==cue){close();return false;}if(cue.text!==ed.value){rememberCueEditUndo();cue.text=ed.value;saveSubtitlesNow();}close();renderAll();return true;}
+document.getElementById('editCurrentInline').onclick=()=>{if(!subs[current])return;if(cue===subs[current]&&!ed.hidden){ed.focus();return;}cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();cue=subs[current];ed.value=cue.text;display.hidden=true;ed.hidden=false;ed.focus();ed.setSelectionRange(0,0);};
+document.getElementById('finishCurrentInline').onclick=()=>{if(!ed.hidden)save();document.getElementById('finishCueEdit').click();};
+document.getElementById('splitCurrentInline').onclick=()=>{
+ if(ed.hidden||cue!==subs[current]){document.getElementById('splitCurrentCue').click();return;}
+ const raw=ed.value, pos=ed.selectionStart, old=cue, i=current, duration=old.end-old.start;
+ const lineStart=raw.lastIndexOf('\n',Math.max(0,pos-1))+1;let lineEnd=raw.indexOf('\n',pos);if(lineEnd<0)lineEnd=raw.length;
+ const line=raw.slice(lineStart,lineEnd), offset=pos-lineStart;
+ if(offset<=0||offset>=line.length||duration<.16){cueEditMessage('请将光标放在要分割的文字中间');return;}
+ const ratio=offset/line.length;const lines=raw.split('\n');const target=raw.slice(0,lineStart).split('\n').length-1;
+ const cuts=lines.map((v,j)=>j===target?offset:automaticCueCut(v,ratio,cuePauses(v))||Math.round(v.length*ratio));
+ const left=lines.map((v,j)=>v.slice(0,cuts[j]).trimEnd()).join('\n'),right=lines.map((v,j)=>v.slice(cuts[j]).trimStart()).join('\n');
+ close();commitCueSplit(i,old,old.start+duration*ratio,left,right,false);
+};
+for(const id of ['deleteCurrentSmart','undoCurrentSmart'])document.getElementById(id).addEventListener('click',()=>{if(!ed.hidden)close();},true);
+new MutationObserver(()=>{if(cue&&subs[current]!==cue)close();}).observe(document.getElementById('currentMeta'),{childList:true,subtree:true,characterData:true});
+})();
 
  document.getElementById('undoCurrentSmart').onclick=()=>{
  const prior=cueEditUndoStack.pop();
