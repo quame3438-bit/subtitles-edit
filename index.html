@@ -727,14 +727,14 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 </div>
 <div class="card" id="gptAnalysisCard"><b>GPT分析</b><div class="header-tools"><button class="secondary" data-analysis="gpt" data-action="paste">粘贴</button><button type="button" class="secondary header-bind" id="gptChunkStart">绑定</button><button class="secondary" data-analysis="gpt" data-action="undo">撤销</button><button class="secondary" data-analysis="gpt" data-action="clear">清空</button></div><textarea class="analysis-box" id="gptAnalysis" placeholder="粘贴分析结果，可编辑"></textarea><div class="status" id="gptAnalysisStatus"></div></div><div class="card" id="doubaoAnalysisCard"><b>豆包分析</b><div class="header-tools"><button class="secondary" data-analysis="doubao" data-action="paste">粘贴</button><button type="button" class="secondary header-bind" id="doubaoChunkStart">绑定</button><button class="secondary" data-analysis="doubao" data-action="undo">撤销</button><button class="secondary" data-analysis="doubao" data-action="clear">清空</button></div><textarea class="analysis-box" id="doubaoAnalysis" placeholder="粘贴分析结果，可编辑"></textarea><div class="status" id="doubaoAnalysisStatus"></div></div><div class="card" id="chunkCard"><b>语块模块</b><div class="time-speed-grid chunk-speed" role="group" aria-label="播放速度">
     <div class="speed-preset" role="group" aria-label="倍速预设 1">
-      <button type="button" class="speed-preset-value" aria-pressed="false">0.4</button>
+      <button type="button" class="speed-preset-value" aria-pressed="false">0.6</button>
       <div class="speed-preset-steps">
         <button type="button" data-speed-step="1" aria-label="提高预设 1 倍速">＋</button>
         <button type="button" data-speed-step="-1" aria-label="降低预设 1 倍速">−</button>
       </div>
     </div>
     <div class="speed-preset" role="group" aria-label="倍速预设 2">
-      <button type="button" class="speed-preset-value" aria-pressed="false">0.6</button>
+      <button type="button" class="speed-preset-value" aria-pressed="false">0.8</button>
       <div class="speed-preset-steps">
         <button type="button" data-speed-step="1" aria-label="提高预设 2 倍速">＋</button>
         <button type="button" data-speed-step="-1" aria-label="降低预设 2 倍速">−</button>
@@ -2666,7 +2666,7 @@ function seek(t){
   syncSubtitleToVideoTime(target);
 }
 function play(){
-  if(playerReady && player) player.playVideo();
+  if(playerReady && player){if(learningRun)applyChunkSpeed();else applySpeed();player.playVideo();}
 }
 function pause(){
   if(playerReady && player) player.pauseVideo();
@@ -2681,7 +2681,16 @@ function availablePlaybackRates(){
   return player.getAvailablePlaybackRates()||[];
 }
 
-const speedPresetButtons=$$(".speed-preset-value");
+const speedPresetButtons=$$(".speed-preset-value").filter(b=>!b.closest('#chunkCard'));
+const chunkSpeedButtons=$$("#chunkCard .speed-preset-value");
+const chunkSpeedKey='subtitle.chunkSpeed.v1';
+let chunkRate=1, chunkPresets=[0.6,0.8,1];
+try{const saved=JSON.parse(localStorage.getItem(chunkSpeedKey)||'null');if(saved){if(Array.isArray(saved.presets)&&saved.presets.length===3&&saved.presets.every(v=>Number.isFinite(v)&&v>=.2&&v<=2))chunkPresets=saved.presets;if(Number.isFinite(saved.rate)&&saved.rate>=.2&&saved.rate<=2)chunkRate=saved.rate;}}catch{}
+function renderChunkSpeed(){chunkSpeedButtons.forEach((b,i)=>{b.textContent=chunkPresets[i].toFixed(1);b.setAttribute('aria-pressed',String(chunkPresets[i]===chunkRate));});}
+function saveChunkSpeed(){try{localStorage.setItem(chunkSpeedKey,JSON.stringify({rate:chunkRate,presets:chunkPresets}));}catch{}renderChunkSpeed();}
+function applyChunkSpeed(){if(!playerReady)return;const rates=availablePlaybackRates();if(rates.length)player.setPlaybackRate(rates.reduce((best,r)=>Math.abs(r-chunkRate)<Math.abs(best-chunkRate)?r:best,rates[0]));}
+chunkSpeedButtons.forEach((b,i)=>{b.onclick=()=>{chunkRate=chunkPresets[i];saveChunkSpeed();if(learningRun)applyChunkSpeed();};for(const step of b.parentElement.querySelectorAll('[data-speed-step]'))step.onclick=()=>{chunkPresets[i]=Math.max(.2,Math.min(2,Math.round((chunkPresets[i]+Number(step.dataset.speedStep)*.1)*10)/10));chunkRate=chunkPresets[i];saveChunkSpeed();if(learningRun)applyChunkSpeed();};});
+renderChunkSpeed();
 let currentPlaybackRate=1;
 
 function formatPlaybackRate(rate){
@@ -2696,7 +2705,7 @@ function applySpeed(){
   for(const button of speedPresetButtons){
     button.setAttribute("aria-pressed",String(Number(button.textContent)===rate));
   }
-  if(playerReady&&rates.length)player.setPlaybackRate(rate);
+  if(playerReady&&rates.length){if(learningRun)applyChunkSpeed();else player.setPlaybackRate(rate);}
 }
 $("#speed").onchange=applySpeed;
 
@@ -5799,7 +5808,7 @@ function updateWordHighlight(){if(!playerReady)return;const list=document.getEle
 for(const [id,cls] of [['wordHideEn','hide-en'],['wordHideZh','hide-zh']]){const el=document.getElementById(id);el.onchange=()=>document.getElementById('chunkList').classList.toggle(cls,el.checked);}
 setInterval(updateWordHighlight,60);
 
-function startLearningPart(keep=false){const r=learningRun;if(!r)return;r.deadline=Date.now()+2000;if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);}
+function startLearningPart(keep=false){const r=learningRun;if(!r)return;applyChunkSpeed();r.deadline=Date.now()+2000;if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);}
 function playLearning(){cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={cue:learningCue,parts,position:0,completed:0,repeats:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
 function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&t<p.end-.02){r.deadline=0;if(!isPlaying())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02)return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
 function learningEnglish(cue){return cue.text.split('\n').filter(x=>/[a-z]/i.test(x)&&!/[\u3400-\u9fff]/.test(x)).join(' ').trim()||cue.text;}
