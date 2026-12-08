@@ -748,6 +748,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
       </div>
     </div>
   </div><div class="chunk-transport"><button id="chunkPrev">上一段</button><div><button id="chunkStartPlus">＋</button><button id="chunkStartMinus">−</button></div><button id="chunkRewind" type="button" aria-label="快退">⏪</button><button id="chunkPlay">播放</button><button id="chunkForward" type="button" aria-label="快进">⏩</button><div><button id="chunkEndPlus">＋</button><button id="chunkEndMinus">−</button></div><button id="chunkNext">下一段</button></div><div class="word-options"><label><input type="checkbox" id="wordHideEn">隐藏英文</label><label><input type="checkbox" id="wordHideZh">隐藏中文</label><span>逐词高亮（估算时间）</span></div><div id="chunkList" class="chunk-list"></div><div id="chunkStatus" class="status"></div></div>
+<div class="card" id="vocabStatsCard"><b>词汇与固定搭配</b><div id="vsSummary" class="small"></div><div class="controls"><button id="vsWords">全部单词</button><button id="vsPhrases" class="secondary">固定搭配</button><button id="vsRefresh" class="secondary">刷新统计</button></div><input id="vsQuery" type="text" placeholder="搜索单词或固定搭配" style="margin-top:6px"><div id="vsList" style="max-height:300px;overflow:auto"></div><div id="vsExample" style="white-space:pre-wrap;padding:8px;background:#f5f5f7"></div><div class="controls"><button id="vsPrev" class="secondary">上一句</button><button id="vsPlay">播放原声</button><button id="vsNext" class="secondary">下一句</button></div><div class="controls"><button id="vsLoop" class="secondary">循环全部例句</button><button id="vsExport" class="secondary">导出词汇表</button></div><div id="vsStatus" class="small"></div></div>
 </div>
 
 <div id="vocabImageViewer" class="image-viewer" role="dialog" aria-modal="true" aria-label="生词图片预览" onclick="closeVocabImage(event)">
@@ -777,9 +778,9 @@ function initCollapsibleCards(){
   // 仅用 CSS order 改变视觉顺序，不移动播放器或字幕节点。
   const priority=[
     "#localVideoFile", "#srtFile", "#nativePlayer", "#currentSubtitle",
-    "#chunkCard", "#gptAnalysisCard", "#subtitleAdjustCard", "#sentenceCutCard",
+    "#chunkCard", "#gptAnalysisCard", "#subtitleDetailEditorCard", "#vocabStatsCard", "#subtitleAdjustCard", "#sentenceCutCard",
     "#segmentTransportCard", "#cueTimeCard", "#doubaoAnalysisCard",
-    "#rewindStep", "#subtitleDetailEditorCard", "#timeSubtitlePlayCard",
+    "#rewindStep", "#timeSubtitlePlayCard",
     "#sentenceAutoMode", "#tencentMatchSettingsCard"
   ];
   let remainder=priority.length+1;
@@ -806,6 +807,13 @@ function initCollapsibleCards(){
       ranked.forEach((c,i)=>c.style.order=String(i+1));
     }
   }catch(e){}
+  if(!localStorage.getItem("vocabStatsLayout:v1")){
+    const ranked=[...movable].sort((a,b)=>Number(a.style.order)-Number(b.style.order));
+    const edit=ranked.find(c=>c.id==='subtitleDetailEditorCard'), vocab=ranked.find(c=>c.id==='vocabStatsCard');
+    const rest=ranked.filter(c=>c!==edit&&c!==vocab);rest.splice(rest.findIndex(c=>c.id==='gptAnalysisCard')+1,0,edit,vocab);
+    rest.forEach((c,i)=>c.style.order=String(i+1));
+    try{localStorage.setItem(ORDER_KEY,JSON.stringify(rest.map(c=>c.dataset.cardOrderKey)));localStorage.setItem("vocabStatsLayout:v1","1");}catch(e){}
+  }
   function moveCard(card,delta){
     const ordered=[...movable].sort((a,b)=>Number(a.style.order)-Number(b.style.order));
     const index=ordered.indexOf(card),target=index+delta;
@@ -5846,6 +5854,16 @@ renderLearning(true);
  cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;
  saveSentenceCuts();saveSubtitlesNow();phraseMessage('已删除选中小段，完整字幕不变');
  };
+</script>
+<script>
+(()=>{const $v=id=>document.getElementById(id);let tab=0, maps=[new Map(),new Map()], selected='', matches=[], idx=0, loop=false, gen=0, total=0;const known=new Set(JSON.parse(localStorage.getItem('vsKnown')||'[]'));const tokens=x=>(x.toLowerCase().replace(/’/g,"'").match(/[a-z]+(?:'[a-z]+)*/g)||[]);const dict={'as well':'也','in fact':'事实上','carry out':'开展、执行','get to know':'逐渐认识','look forward to':'期待','make clear':'明确表示','rule out':'排除','when it comes to':'谈到','be committed to':'致力于','at the beginning':'起初','turn off':'关闭','look into':'调查','cost of living':'生活成本','benefit from':'受益于','due to':'由于','because of':'因为','in order to':'为了','according to':'根据','as a result':'因此','right now':'现在','so far':'迄今','over and over again':'反复','no longer':'不再','work hard':'努力工作','continue to':'继续','more than':'超过','at least':'至少','take care of':'照顾','deal with':'处理','talk about':'谈论','focus on':'专注于','look at':'看','go back':'返回','come back':'回来','point out':'指出','set up':'建立','find out':'查明','make sure':'确保','such as':'例如','in terms of':'就……而言','on behalf of':'代表','in addition to':'除此之外','up to':'多达','down to':'降至','rather than':'而不是','a number of':'许多','the number of':'数量','in the United States':'在美国','take place':'发生','go through':'经历','put forward':'提出'};
+function add(map,k,i,zh=''){if(!map.has(k))map.set(k,{n:0,rows:[],zh});const a=map.get(k);a.n++;if(!a.rows.includes(i))a.rows.push(i);if(!a.zh&&zh)a.zh=zh;}
+function scan(){maps=[new Map(),new Map()];total=0;subs.forEach((c,i)=>{const ts=tokens(learningEnglish(c));total+=ts.length;const gloss=new Map();for(const p of c._learning?.chunks||[])for(const w of p.words||[]){const k=tokens(w.en).join(' ');if(k)gloss.set(k,w.zh);}ts.forEach(k=>add(maps[0],k,i,gloss.get(k)));const candidates=new Map(Object.entries(dict).map(([k,v])=>[k.toLowerCase(),v]));for(const [k,v] of gloss)if(k.includes(' '))candidates.set(k,v);const line=' '+ts.join(' ')+' ';for(const [k,v] of candidates){let at=0,needle=' '+k+' ';while((at=line.indexOf(needle,at))>=0){add(maps[1],k,i,v);at+=needle.length-1;}}});$v('vsSummary').textContent=`总词数 ${total} · 去重 ${maps[0].size} · 搭配候选 ${maps[1].size}（词表及已绑定分析）`;draw();}
+function draw(){const list=$v('vsList');list.replaceChildren();const q=$v('vsQuery').value.toLowerCase();const entries=[...maps[tab]].filter(([k,a])=>k.includes(q)||a.zh.includes(q)).sort((a,b)=>b[1].n-a[1].n||a[0].localeCompare(b[0]));for(const [k,a] of entries){const row=document.createElement('div');row.className='row';row.style.cssText='padding:4px 0;border-bottom:1px solid #eee;flex-wrap:nowrap';const b=document.createElement('button');b.className='secondary';b.style.cssText='flex:1;text-align:left;min-width:0';b.textContent=k+(a.zh?' · '+a.zh:'');b.onclick=()=>{stop();selected=k;matches=a.rows;idx=0;example();};const n=document.createElement('span');n.textContent=a.n+'次';const ck=document.createElement('input');ck.type='checkbox';ck.checked=known.has(k);ck.onchange=()=>{ck.checked?known.add(k):known.delete(k);localStorage.setItem('vsKnown',JSON.stringify([...known]));};row.append(b,n,ck);list.append(row);} $v('vsStatus').textContent=`显示 ${entries.length} 项 · 已掌握 ${known.size} 项`;} 
+function example(){const c=subs[matches[idx]];const el=$v('vsExample');el.replaceChildren();if(!c)return;el.append(`${selected} · ${idx+1}/${matches.length} · 第${matches[idx]+1}句\n`);const text=c.text;const re=new RegExp(selected.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig');let last=0;for(const m of text.matchAll(re)){el.append(text.slice(last,m.index));const mark=document.createElement('mark');mark.textContent=m[0];el.append(mark);last=m.index+m[0].length;}el.append(text.slice(last));}
+function stop(){loop=false;gen++;$v('vsLoop').textContent='循环全部例句';}
+function playOne(){if(!playerReady||!subs[matches[idx]]){$v('vsStatus').textContent='请先选择词汇并加载视频';stop();return;}cancelSentencePlay();current=matches[idx];renderAll();$('#sentenceAutoMode').value='single';$('#sentencePlayTimes').value='1';playSelectedSentence();const g=gen;const generation=sentencePlaybackGeneration;if(loop){const watch=()=>{if(!loop||g!==gen)return;if(generation!==sentencePlaybackGeneration){stop();return;}if(playSentenceMode||sentenceStartTimer||sentenceAutoTimer){setTimeout(watch,150);return;}idx=(idx+1)%matches.length;example();setTimeout(()=>{if(loop&&g===gen)playOne();},Math.max(0,Number($('#sentenceAutoInterval').value)||0)*1000);};setTimeout(watch,400);}}
+$v('vsWords').onclick=()=>{tab=0;scan();};$v('vsPhrases').onclick=()=>{tab=1;scan();};$v('vsRefresh').onclick=scan;$v('vsQuery').oninput=draw;$v('vsPrev').onclick=()=>{stop();if(matches.length){idx=(idx+matches.length-1)%matches.length;example();}};$v('vsNext').onclick=()=>{stop();if(matches.length){idx=(idx+1)%matches.length;example();}};$v('vsPlay').onclick=()=>{stop();playOne();};$v('vsLoop').onclick=()=>{if(loop){stop();cancelSentencePlay();if(playerReady)pause();return;}loop=true;$v('vsLoop').textContent='停止循环';playOne();};$v('vsExport').onclick=()=>{const lines=['词汇,中文,次数,已掌握',...[...maps[tab]].map(([k,a])=>[k,a.zh,a.n,known.has(k)?'是':'否'].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(','))];const u=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='词汇统计.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};document.addEventListener('DOMContentLoaded',()=>{scan();$v('vocabStatsCard').querySelector('.card-collapse-toggle')?.addEventListener('click',()=>{if(!$v('vocabStatsCard').classList.contains('collapsed'))scan();});});$v('srtFile').addEventListener('change',()=>setTimeout(scan,1000));})();
 </script>
 </body>
 </html>
