@@ -4635,14 +4635,28 @@ if(isAppleTouchDevice){
 
   keyboardBridgeEnabled=true;
 
-  // Restore only after the actual click handlers have run. Never focus during touchend/pointerup.
+  // Restore in the trusted click gesture, even when a button stops bubbling.
+  const buttonSelector='button,[role="button"],input[type="button"],input[type="submit"]';
   function restoreFromGesture(e){
-    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe,video,input,select,textarea,[contenteditable]'))return;
-    if(subtitleSelectionActive())return;
-    keyboardBridgeEnabled=true;
-    if(!isRealEditor(document.activeElement))focusKeyboardBridge();
+    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe,video,input[type="file"],select,textarea,[contenteditable]'))return;
+    const button=e.target.closest?.(buttonSelector);
+    if(button){
+      if(button.disabled || button.getAttribute('aria-disabled')==='true')return;
+      // Run after the button action; do not intercept its click or alter playback.
+      const restore=()=>{
+        if(isRealEditor(document.activeElement))return;
+        activateHardwareKeyboard();
+      };
+      // Capture schedules a fallback for handlers which stop propagation.
+      queueMicrotask(restore);
+      return;
+    }
+    if(!subtitleSelectionActive() && !isRealEditor(document.activeElement))focusKeyboardBridge();
   }
-  window.addEventListener('click',restoreFromGesture,false);
+  window.addEventListener('click',restoreFromGesture,true);
+  window.addEventListener('click',e=>{
+    if(e.isTrusted && e.target.closest?.(buttonSelector) && !isRealEditor(document.activeElement) && document.activeElement!==keyboardBridge)activateHardwareKeyboard();
+  },false);
   // Do not steal focus from native selectors or file pickers on change.
   window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
 
