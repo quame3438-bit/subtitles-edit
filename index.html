@@ -157,7 +157,11 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .cue-word-controls{grid-template-columns:1fr minmax(46px,auto) 1fr}
 .cue-shift-controls select{height:var(--play-key-height);padding:2px 3px;font-size:13px;text-align:center;text-align-last:center}
 .card-collapse-toggle .collapse-title{flex:1}
-.video-card-header .collapse-title{flex:0 0 auto}
+.video-card-header .collapse-title{flex:0 0 auto;white-space:nowrap;font-size:clamp(12px,3.5vw,15px)}
+.video-card-header .video-header-tools{display:flex;flex:1;min-width:0;gap:4px;justify-content:center}
+.video-card-header .video-header-tools button{flex:1;min-width:0;margin:0!important;padding:5px 2px!important;height:30px;font-size:clamp(10px,3vw,13px)!important;white-space:nowrap;background:#eee;color:#222;border-radius:8px}
+.video-card-header #keyboardActivate[aria-pressed="true"]{background:#16803c;color:white}
+.video-card-header .card-move-actions{margin-left:0!important}
 #toggleNativeControls{margin-inline:auto;padding:6px 9px;font-size:14px;white-space:nowrap}
 .card:not(.collapsed) #toggleNativeControls:not([hidden]) + .card-move-actions{margin-left:0}
 .card.collapsed>.video-card-header #toggleNativeControls{display:none}
@@ -855,7 +859,12 @@ function initCollapsibleCards(){
     const nativeControls=card.querySelector("#toggleNativeControls");
     if(nativeControls){
       toggle.classList.add("video-card-header");
-      toggle.appendChild(nativeControls);
+      const tools=document.createElement("span");
+      tools.className="video-header-tools";
+      const kb=document.createElement("button");kb.type="button";kb.id="keyboardActivate";kb.textContent="小键盘";kb.setAttribute("aria-pressed","false");kb.title="激活小键盘（P）";
+      kb.addEventListener("click",event=>{event.stopPropagation();activateHardwareKeyboard();});
+      tools.append(kb,nativeControls);toggle.appendChild(tools);
+      keyboardBridgeBadge=kb;updateKeyboardBadge();
     }
     const extra=card.querySelector(".header-tools,.chunk-speed");
     if(extra){toggle.appendChild(extra);if(extra.classList.contains("header-tools")){toggle.classList.add("has-header-tools");card.classList.add("has-header-tools-card");}}
@@ -892,7 +901,7 @@ function initCollapsibleCards(){
     }
 
     toggle.addEventListener("click",(event)=>{
-      if(event.target.closest(".card-move-actions,#toggleNativeControls,.header-tools,.chunk-speed"))return;
+      if(event.target.closest(".card-move-actions,#toggleNativeControls,.video-header-tools,.header-tools,.chunk-speed"))return;
       const collapsed=card.classList.toggle("collapsed");
       toggle.setAttribute("aria-expanded",collapsed?"false":"true");
       saved[id]=collapsed;
@@ -4564,28 +4573,102 @@ window.addEventListener('pointercancel',endSubtitleSelection,true);
 window.addEventListener('touchend',endSubtitleSelection,true);
 window.addEventListener('touchcancel',endSubtitleSelection,true);
 
-// Use a non-editable focus anchor: no virtual keyboard and no hidden text input.
-function focusKeyboardBridge(force=false){
-  if(document.hidden || !keyboardBridge || (!force && isRealEditor(document.activeElement)) || subtitleSelectionActive())return;
-  try{keyboardBridge.focus({preventScroll:true});}catch(_){keyboardBridge.focus();}
+function updateKeyboardBadge(){
+  if(!keyboardBridgeBadge)return;
+  const ok=isAppleTouchDevice ? !!keyboardBridge && document.activeElement===keyboardBridge && document.hasFocus() : document.hasFocus() && !isRealEditor(document.activeElement);
+  keyboardBridgeBadge.setAttribute("aria-pressed",String(ok));
+  keyboardBridgeBadge.title=ok?"小键盘焦点已激活（P）":"点击激活小键盘（P）";
 }
-keyboardBridge=document.createElement('div');
-keyboardBridge.id='ipadKeyboardBridge';
-keyboardBridge.tabIndex=-1;
-keyboardBridge.setAttribute('aria-label','网页快捷键控制');
-keyboardBridge.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;outline:none';
-document.body.appendChild(keyboardBridge);
-// Restore synchronously during the actual click, then after native default actions.
-window.addEventListener('click',e=>{
-  if(isRealEditor(e.target)||e.target.closest?.('label')||subtitleSelectionActive())return;
-  const previous=document.activeElement;
-  if(isRealEditor(previous))previous.blur();
-  focusKeyboardBridge();
-  setTimeout(()=>focusKeyboardBridge(),0);
-},false);
-window.addEventListener('focus',()=>focusKeyboardBridge());
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)focusKeyboardBridge();});
-document.addEventListener('change',e=>{if(e.target.matches?.('select,input[type=checkbox],input[type=radio],input[type=file]')){e.target.blur();focusKeyboardBridge();}});
+function activateHardwareKeyboard(){
+  keyboardBridgeEnabled=true;subtitleTouchActive=false;
+  if(isAppleTouchDevice)focusKeyboardBridge(true);
+  else {if(document.activeElement?.blur)document.activeElement.blur();updateKeyboardBadge();}
+}
+function focusKeyboardBridge(force=false){
+  if(force!==true && subtitleSelectionActive())return;
+  if(!isAppleTouchDevice || !keyboardBridge || !keyboardBridgeEnabled || (force!==true && isRealEditor(document.activeElement)))return;
+  try{
+    keyboardBridge.focus({preventScroll:true});
+  }catch(_){
+    try{ keyboardBridge.focus(); }catch(__){}
+  }
+  keyboardBridge.value="";
+  // 再次确保桥接框保持“无软键盘”输入模式。
+  keyboardBridge.setAttribute("inputmode","none");
+  updateKeyboardBadge();
+}
+
+if(isAppleTouchDevice){
+  keyboardBridge=document.createElement("input");
+  keyboardBridge.id="ipadKeyboardBridge";
+  keyboardBridge.type="text";
+  keyboardBridge.autocomplete="off";
+  keyboardBridge.autocapitalize="off";
+  keyboardBridge.spellcheck=false;
+  keyboardBridge.setAttribute("aria-hidden","true");
+  keyboardBridge.setAttribute("tabindex","-1");
+  // 尽量告诉 iPhone/iPad 浏览器：这里只接收硬件键盘，不需要弹出屏幕软键盘。
+  keyboardBridge.setAttribute("inputmode","none");
+  keyboardBridge.setAttribute("enterkeyhint","done");
+  keyboardBridge.style.cssText=[
+    "position:fixed",
+    "left:0",
+    "top:0",
+    "width:1px",
+    "height:1px",
+    "opacity:0",
+    "pointer-events:none",
+    "font-size:16px"
+  ].join(";");
+  document.body.appendChild(keyboardBridge);
+
+  // Chromium 支持时，阻止虚拟键盘因为隐藏输入框获得焦点而自动覆盖页面。
+  try{
+    if(navigator.virtualKeyboard){
+      navigator.virtualKeyboard.overlaysContent=true;
+    }
+  }catch(_){}
+
+  keyboardBridgeEnabled=true;
+
+  keyboardBridge.addEventListener("blur",()=>{
+    setTimeout(()=>{
+      if(!isRealEditor(document.activeElement))focusKeyboardBridge();
+    },80);
+  });
+
+  // 在真实用户点击事件内同步恢复焦点，避免 Safari 拒绝延迟 focus。
+  function restoreFromGesture(e){
+    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe'))return;
+    const sel=window.getSelection();
+    if(sel && !sel.isCollapsed && $("#currentSubtitle").contains(sel.anchorNode))return;
+    subtitleTouchActive=false;
+    keyboardBridgeEnabled=true;
+    focusKeyboardBridge(true);
+  }
+  document.addEventListener('pointerup',restoreFromGesture,true);
+  document.addEventListener('touchend',restoreFromGesture,true);
+  document.addEventListener('click',restoreFromGesture,true);
+  // 某些按钮在 click 处理过程中重新设置焦点，再尝试一次。
+  window.addEventListener('click',restoreFromGesture,false);
+  document.addEventListener('change',e=>{
+    if(e.target.matches?.('select,input[type=checkbox],input[type=radio],input[type=file]')){
+      e.target.blur();focusKeyboardBridge(true);
+    }
+  });
+  window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
+
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden)setTimeout(focusKeyboardBridge,120);
+  });
+
+  // 首次打开先尝试自动激活；如 Safari 拒绝自动 focus，可按 P 或点击普通网页区域。
+  setTimeout(focusKeyboardBridge,300);
+
+  // 防止 0/1/3/5/6/7/8/9 真正写进隐藏输入框，保持它一直为空。
+  keyboardBridge.addEventListener("beforeinput",e=>e.preventDefault());
+  keyboardBridge.addEventListener("input",()=>{keyboardBridge.value="";});
+}
 
 const cueShortcutLabels={
   KeyQ:"分割",KeyW:"合并",KeyE:"本句切割",
@@ -4600,13 +4683,13 @@ function normalizeShortcutCode(e){
     const char=code.slice(3);
     if(e.code===code||letter===char.toLowerCase()||(!e.code&&keyCode===char.charCodeAt(0)))return code;
   }
-  if(e.code){
+  if(e.code && e.code!=="Unidentified"){
     // 部分 iPhone/iPad 会把外接小键盘数字报告成 Digit，桥接状态下统一按小键盘处理。
     if(isAppleTouchDevice && !isRealEditor(e.target)){
       const digitToNumpad={Digit0:"Numpad0",Digit1:"Numpad1",Digit3:"Numpad3",Digit5:"Numpad5",Digit6:"Numpad6",Digit7:"Numpad7",Digit8:"Numpad8",Digit9:"Numpad9"};
       if(digitToNumpad[e.code])return digitToNumpad[e.code];
     }
-    return e.code;
+    if(!(isAppleTouchDevice && /^[01356789]$/.test(e.key||"")))return e.code;
   }
   const kc=e.keyCode||e.which||0;
   const byKeyCode={
@@ -4646,6 +4729,11 @@ function handleHardwareShortcut(e){
   }
   if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
   const target=e.target;
+  if((e.code==="KeyP" || (e.key||"").toLowerCase()==="p" || e.keyCode===80) && !isRealEditor(target)){
+    e.preventDefault(); e.stopImmediatePropagation();
+    if(!e.repeat){activateHardwareKeyboard();}
+    return;
+  }
 
   // 普通输入框内不触发快捷键；隐藏桥接输入框除外。
   if(!(isAppleTouchDevice && keyboardBridge && target===keyboardBridge) && isRealEditor(target))return;
@@ -4680,10 +4768,15 @@ function handleHardwareShortcut(e){
   e.stopImmediatePropagation();
   if(cueShortcut)heldCueShortcuts.add(code);
   action();
+  updateKeyboardBadge();
 
   if(!isRealEditor(document.activeElement))focusKeyboardBridge();
 }
 
+document.addEventListener("focusin",updateKeyboardBadge);
+document.addEventListener("focusout",()=>setTimeout(updateKeyboardBadge,0));
+window.addEventListener("blur",()=>setTimeout(updateKeyboardBadge,0));
+window.addEventListener("focus",updateKeyboardBadge);
 window.addEventListener("keydown",handleHardwareShortcut,true);
 window.addEventListener("keyup",e=>heldCueShortcuts.delete(normalizeShortcutCode(e)),true);
 window.addEventListener("blur",()=>heldCueShortcuts.clear());
