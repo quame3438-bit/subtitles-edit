@@ -4635,29 +4635,30 @@ if(isAppleTouchDevice){
 
   keyboardBridgeEnabled=true;
 
-  // Restore in the trusted click gesture, even when a button stops bubbling.
-  const buttonSelector='button,[role="button"],input[type="button"],input[type="submit"]';
+  // Restore for all page clicks, including checkbox labels and custom controls.
   function restoreFromGesture(e){
-    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe,video,input[type="file"],select,textarea,[contenteditable]'))return;
-    const button=e.target.closest?.(buttonSelector);
-    if(button){
-      if(button.disabled || button.getAttribute('aria-disabled')==='true')return;
-      // Run after the button action; do not intercept its click or alter playback.
-      const restore=()=>{
-        if(isRealEditor(document.activeElement))return;
-        activateHardwareKeyboard();
-      };
-      // Capture schedules a fallback for handlers which stop propagation.
-      queueMicrotask(restore);
-      return;
-    }
-    if(!subtitleSelectionActive() && !isRealEditor(document.activeElement))focusKeyboardBridge();
+    if(!e.isTrusted)return;
+    const target=e.target;
+    if(!target?.closest)return;
+    const label=target.closest('label');
+    const control=label?.control || target;
+    if(isRealEditor(control) || control.closest?.('iframe,video,input[type="file"],input[type="range"],select,textarea,[contenteditable]'))return;
+    const restore=()=>{
+      if(isRealEditor(document.activeElement))return;
+      activateHardwareKeyboard();
+    };
+    // Keep focus inside the trusted gesture; retry after native label/checkbox defaults.
+    queueMicrotask(restore);
+    setTimeout(()=>{
+      if(!isRealEditor(document.activeElement) && document.activeElement!==keyboardBridge)restore();
+    },0);
   }
   window.addEventListener('click',restoreFromGesture,true);
-  window.addEventListener('click',e=>{
-    if(e.isTrusted && e.target.closest?.(buttonSelector) && !isRealEditor(document.activeElement) && document.activeElement!==keyboardBridge)activateHardwareKeyboard();
-  },false);
-  // Do not steal focus from native selectors or file pickers on change.
+  window.addEventListener('change',e=>{
+    if(e.isTrusted && e.target.matches?.('input[type="checkbox"],input[type="radio"]')){
+      activateHardwareKeyboard();
+    }
+  },true);
   window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
 
   document.addEventListener("visibilitychange",()=>{
