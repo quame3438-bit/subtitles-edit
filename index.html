@@ -216,7 +216,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">09-13 14:26</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-09 18:46</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -2244,9 +2244,7 @@ function hideYouTubeControlsAfterPlay(){
     try{
       const iframe=player&&player.getIframe?player.getIframe():null;
       if(iframe)iframe.blur();
-      if(document.activeElement&&document.activeElement!==document.body)document.activeElement.blur();
-      document.body.tabIndex=-1;
-      document.body.focus({preventScroll:true});
+      if(!isRealEditor(document.activeElement))focusKeyboardBridge();
     }catch(e){}
   };
   moveFocusOut();
@@ -4551,125 +4549,43 @@ let keyboardBridgeBadge = null;
 let keyboardBridgeEnabled = false;
 
 function isRealEditor(el){
-  return !!(el && el.closest &&
-    el.closest("input:not(#ipadKeyboardBridge),textarea,select,[contenteditable='true']"));
+  return !!el && (el.isContentEditable || !!el.closest?.('textarea:not([readonly]),select,input:not(#ipadKeyboardBridge):not([readonly]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=submit])'));
 }
-
 function subtitleSelectionActive(){
-  const selection=window.getSelection();
-  return subtitleTouchActive || !!(selection && !selection.isCollapsed && $("#currentSubtitle").contains(selection.anchorNode));
+  const sel=window.getSelection();
+  return subtitleTouchActive || !!(sel && !sel.isCollapsed && $("#currentSubtitle").contains(sel.anchorNode));
 }
 let subtitleTouchActive=false;
-// iPad may cancel pointer events while opening native text selection.
-// Keep selection protection until the user explicitly taps outside this area.
 function beginSubtitleSelection(){subtitleTouchActive=true;}
 $("#currentSubtitle").addEventListener("pointerdown",beginSubtitleSelection);
-$("#currentSubtitle").addEventListener("touchstart",beginSubtitleSelection,{passive:true});
-document.addEventListener("pointerdown",e=>{
-  if(e.target.closest?.("#currentSubtitle"))return;
-  if(subtitleTouchActive){subtitleTouchActive=false;setTimeout(updateTop,0);}
-},true);
+function endSubtitleSelection(){subtitleTouchActive=false;}
+window.addEventListener('pointerup',endSubtitleSelection,true);
+window.addEventListener('pointercancel',endSubtitleSelection,true);
+window.addEventListener('touchend',endSubtitleSelection,true);
+window.addEventListener('touchcancel',endSubtitleSelection,true);
 
-function focusKeyboardBridge(){
-  if(subtitleSelectionActive())return;
-  if(!isAppleTouchDevice || !keyboardBridge || !keyboardBridgeEnabled || isRealEditor(document.activeElement))return;
-  try{
-    keyboardBridge.focus({preventScroll:true});
-  }catch(_){
-    try{ keyboardBridge.focus(); }catch(__){}
-  }
-  keyboardBridge.value="";
-  // 再次确保桥接框保持“无软键盘”输入模式。
-  keyboardBridge.setAttribute("inputmode","none");
-  setTimeout(()=>{
-    if(!keyboardBridgeBadge)return;
-    const ok=document.activeElement===keyboardBridge;
-    keyboardBridgeBadge.textContent=ok?"⌨️ 小键盘：已激活":"⌨️ 小键盘：点此激活";
-  },0);
+// Use a non-editable focus anchor: no virtual keyboard and no hidden text input.
+function focusKeyboardBridge(force=false){
+  if(document.hidden || !keyboardBridge || (!force && isRealEditor(document.activeElement)) || subtitleSelectionActive())return;
+  try{keyboardBridge.focus({preventScroll:true});}catch(_){keyboardBridge.focus();}
 }
-
-if(isAppleTouchDevice){
-  keyboardBridge=document.createElement("input");
-  keyboardBridge.id="ipadKeyboardBridge";
-  keyboardBridge.type="text";
-  keyboardBridge.autocomplete="off";
-  keyboardBridge.autocapitalize="off";
-  keyboardBridge.spellcheck=false;
-  keyboardBridge.setAttribute("aria-hidden","true");
-  keyboardBridge.setAttribute("tabindex","-1");
-  // 尽量告诉 iPhone/iPad 浏览器：这里只接收硬件键盘，不需要弹出屏幕软键盘。
-  keyboardBridge.setAttribute("inputmode","none");
-  keyboardBridge.setAttribute("enterkeyhint","done");
-  keyboardBridge.style.cssText=[
-    "position:fixed",
-    "left:-10000px",
-    "top:0",
-    "width:1px",
-    "height:1px",
-    "opacity:0",
-    "pointer-events:none",
-    "font-size:16px"
-  ].join(";");
-  document.body.appendChild(keyboardBridge);
-
-  // Chromium 支持时，阻止虚拟键盘因为隐藏输入框获得焦点而自动覆盖页面。
-  try{
-    if(navigator.virtualKeyboard){
-      navigator.virtualKeyboard.overlaysContent=true;
-    }
-  }catch(_){}
-
-  keyboardBridgeBadge=document.createElement("button");
-  keyboardBridgeBadge.type="button";
-  keyboardBridgeBadge.textContent="⌨️ 小键盘：待激活";
-  keyboardBridgeBadge.title="如果小键盘没反应，点这里重新激活";
-  keyboardBridgeBadge.style.cssText=[
-    "position:fixed",
-    "right:8px",
-    "bottom:8px",
-    "z-index:99999",
-    "border:1px solid rgba(0,0,0,.18)",
-    "border-radius:999px",
-    "padding:6px 10px",
-    "background:rgba(255,255,255,.94)",
-    "color:#222",
-    "font-size:12px",
-    "box-shadow:0 2px 8px rgba(0,0,0,.14)"
-  ].join(";");
-  document.body.appendChild(keyboardBridgeBadge);
-
-  keyboardBridgeEnabled=true;
-
-  keyboardBridgeBadge.addEventListener("click",()=>{
-    keyboardBridgeEnabled=true;
-    focusKeyboardBridge();
-  });
-
-  keyboardBridge.addEventListener("blur",()=>{
-    setTimeout(()=>{
-      if(!isRealEditor(document.activeElement))focusKeyboardBridge();
-    },80);
-  });
-
-  document.addEventListener("pointerup",function(e){
-    if(e.target===keyboardBridgeBadge)return;
-    if(isRealEditor(e.target)||e.target.closest?.("#currentSubtitle"))return;
-    setTimeout(focusKeyboardBridge,80);
-  },true);
-
-  window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
-
-  document.addEventListener("visibilitychange",()=>{
-    if(!document.hidden)setTimeout(focusKeyboardBridge,120);
-  });
-
-  // 首次打开先尝试自动激活；如 Safari 拒绝自动 focus，点右下角一次即可。
-  setTimeout(focusKeyboardBridge,300);
-
-  // 防止 0/1/3/5/6/7/8/9 真正写进隐藏输入框，保持它一直为空。
-  keyboardBridge.addEventListener("beforeinput",e=>e.preventDefault());
-  keyboardBridge.addEventListener("input",()=>{keyboardBridge.value="";});
-}
+keyboardBridge=document.createElement('div');
+keyboardBridge.id='ipadKeyboardBridge';
+keyboardBridge.tabIndex=-1;
+keyboardBridge.setAttribute('aria-label','网页快捷键控制');
+keyboardBridge.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;outline:none';
+document.body.appendChild(keyboardBridge);
+// Restore synchronously during the actual click, then after native default actions.
+window.addEventListener('click',e=>{
+  if(isRealEditor(e.target)||e.target.closest?.('label')||subtitleSelectionActive())return;
+  const previous=document.activeElement;
+  if(isRealEditor(previous))previous.blur();
+  focusKeyboardBridge();
+  setTimeout(()=>focusKeyboardBridge(),0);
+},false);
+window.addEventListener('focus',()=>focusKeyboardBridge());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)focusKeyboardBridge();});
+document.addEventListener('change',e=>{if(e.target.matches?.('select,input[type=checkbox],input[type=radio],input[type=file]')){e.target.blur();focusKeyboardBridge();}});
 
 const cueShortcutLabels={
   KeyQ:"分割",KeyW:"合并",KeyE:"本句切割",
@@ -4686,7 +4602,7 @@ function normalizeShortcutCode(e){
   }
   if(e.code){
     // 部分 iPhone/iPad 会把外接小键盘数字报告成 Digit，桥接状态下统一按小键盘处理。
-    if(isAppleTouchDevice && keyboardBridge && e.target===keyboardBridge){
+    if(isAppleTouchDevice && !isRealEditor(e.target)){
       const digitToNumpad={Digit0:"Numpad0",Digit1:"Numpad1",Digit3:"Numpad3",Digit5:"Numpad5",Digit6:"Numpad6",Digit7:"Numpad7",Digit8:"Numpad8",Digit9:"Numpad9"};
       if(digitToNumpad[e.code])return digitToNumpad[e.code];
     }
@@ -4705,7 +4621,7 @@ function normalizeShortcutCode(e){
   if(e.key===" "||e.key==="Spacebar")return "Space";
 
   // 只有苹果触屏设备的隐藏桥接输入框中，才把普通数字当作小键盘数字。
-  if(isAppleTouchDevice && keyboardBridge && e.target===keyboardBridge){
+  if(isAppleTouchDevice && !isRealEditor(e.target)){
     if(e.key==="0")return "Numpad0";
     if(e.key==="1")return "Numpad1";
     if(e.key==="3")return "Numpad3";
@@ -4728,7 +4644,7 @@ function handleHardwareShortcut(e){
     e.stopPropagation();
     return;
   }
-  if(cueShortcut&&(e.isComposing||e.ctrlKey||e.metaKey||e.altKey))return;
+  if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
   const target=e.target;
 
   // 普通输入框内不触发快捷键；隐藏桥接输入框除外。
@@ -4761,21 +4677,15 @@ function handleHardwareShortcut(e){
   if(!action)return;
 
   e.preventDefault();
-  if(isAppleTouchDevice||cueShortcut)e.stopPropagation();
+  e.stopImmediatePropagation();
   if(cueShortcut)heldCueShortcuts.add(code);
   action();
 
-  if(isAppleTouchDevice && keyboardBridge && target===keyboardBridge){
-    keyboardBridge.value="";
-    if(keyboardBridgeBadge){
-      const label=cueShortcut ? cueShortcutLabels[code] : code;
-      keyboardBridgeBadge.textContent="⌨️ 小键盘：已响应 "+label;
-    }
-  }
+  if(!isRealEditor(document.activeElement))focusKeyboardBridge();
 }
 
-document.addEventListener("keydown",handleHardwareShortcut,true);
-document.addEventListener("keyup",e=>heldCueShortcuts.delete(normalizeShortcutCode(e)),true);
+window.addEventListener("keydown",handleHardwareShortcut,true);
+window.addEventListener("keyup",e=>heldCueShortcuts.delete(normalizeShortcutCode(e)),true);
 window.addEventListener("blur",()=>heldCueShortcuts.clear());
 
 
