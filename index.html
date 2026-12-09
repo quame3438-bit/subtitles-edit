@@ -215,12 +215,14 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .current-cue-footer #currentMeta{grid-column:5;text-align:center;white-space:nowrap;font-size:clamp(10px,3vw,13px)}
 #currentInlineText{width:100%;min-height:90px;resize:vertical;font-size:16px;text-align:center;white-space:pre-wrap} .current-cue-footer #editCurrentInline{grid-column:6}.current-cue-footer #finishCurrentInline{grid-column:7}.current-cue-footer #deleteCurrentSmart{grid-column:8}
 .current-cue-footer #undoCurrentSmart{grid-column:9}
-#chunkList .word-line{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0;white-space:normal}#chunkList .word-unit{padding:2px 4px;border-radius:4px}#chunkList .word-unit.lit{background:#ffe082;color:#513600;text-decoration:underline;text-underline-offset:3px}#chunkList .chunk-playing{box-shadow:inset 0 0 0 2px #d4a72c}#chunkList.hide-en .word-en,#chunkList.hide-en .chunk-ipa,#chunkList.hide-zh .word-zh,#chunkList.hide-zh .chunk-zh{display:none} .word-options{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:6px 0}</style>
+#chunkList .word-line{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0;white-space:normal}#chunkList .word-unit{padding:2px 4px;border-radius:4px}#chunkList .word-unit.lit{background:#ffe082;color:#513600;text-decoration:underline;text-underline-offset:3px}#chunkList .chunk-playing{box-shadow:inset 0 0 0 2px #d4a72c}#chunkList.hide-en .word-en,#chunkList.hide-en .chunk-ipa,#chunkList.hide-zh .word-zh,#chunkList.hide-zh .chunk-zh{display:none} .word-options{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:6px 0}
+button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
+</style>
 <script src="https://www.youtube.com/iframe_api"></script>
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-09 18:46</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-09 速度修复</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -2253,7 +2255,7 @@ function hideYouTubeControlsAfterPlay(){
     try{
       const iframe=player&&player.getIframe?player.getIframe():null;
       if(iframe)iframe.blur();
-      if(!isRealEditor(document.activeElement))focusKeyboardBridge();
+      updateKeyboardBadge();
     }catch(e){}
   };
   moveFocusOut();
@@ -2312,11 +2314,11 @@ function ensureNativePlayer(){
   nativePlayerAdapter={
     getCurrentTime:()=>Number(video.currentTime)||0,
     seekTo:t=>{video.currentTime=Math.max(0,Number(t)||0);},
-    playVideo:()=>video.play().catch(()=>{}),
+    playVideo:()=>{video.defaultPlaybackRate=currentPlaybackRate;video.playbackRate=currentPlaybackRate;video.play().catch(()=>{});},
     pauseVideo:()=>video.pause(),
     getPlayerState:()=>!video.paused&&!video.ended?playingState():2,
     getAvailablePlaybackRates:()=>Array.from({length:19},(_,i)=>(i+2)/10),
-    setPlaybackRate:r=>{video.playbackRate=Number(r)||1;},
+    setPlaybackRate:r=>{const rate=Number(r)||1;video.defaultPlaybackRate=rate;video.playbackRate=rate;},
     getVideoData:()=>({title:nativeSourceName})
   };
   video.addEventListener("loadedmetadata",()=>{
@@ -2673,7 +2675,7 @@ function seek(t){
   syncSubtitleToVideoTime(target);
 }
 function play(){
-  if(playerReady && player){if(learningRun)applyChunkSpeed();else applySpeed();player.playVideo();}
+  if(playerReady && player){player.playVideo();}
 }
 function pause(){
   if(playerReady && player) player.pauseVideo();
@@ -2696,7 +2698,7 @@ try{const saved=JSON.parse(localStorage.getItem(chunkSpeedKey)||'null');if(saved
 function renderChunkSpeed(){chunkSpeedButtons.forEach((b,i)=>{b.textContent=chunkPresets[i].toFixed(1);b.setAttribute('aria-pressed',String(chunkPresets[i]===chunkRate));});}
 function saveChunkSpeed(){try{localStorage.setItem(chunkSpeedKey,JSON.stringify({rate:chunkRate,presets:chunkPresets}));}catch{}renderChunkSpeed();}
 function applyChunkSpeed(){if(!playerReady)return;const rates=availablePlaybackRates();if(rates.length)player.setPlaybackRate(rates.reduce((best,r)=>Math.abs(r-chunkRate)<Math.abs(best-chunkRate)?r:best,rates[0]));}
-chunkSpeedButtons.forEach((b,i)=>{b.onclick=()=>{chunkRate=chunkPresets[i];saveChunkSpeed();if(playerReady)applyChunkSpeed();};for(const step of b.parentElement.querySelectorAll('[data-speed-step]'))step.onclick=()=>{chunkPresets[i]=Math.max(.2,Math.min(2,Math.round((chunkPresets[i]+Number(step.dataset.speedStep)*.1)*10)/10));chunkRate=chunkPresets[i];saveChunkSpeed();if(playerReady)applyChunkSpeed();};});
+chunkSpeedButtons.forEach((b,i)=>{b.onclick=()=>{chunkRate=chunkPresets[i];saveChunkSpeed();selectPlaybackRate(chunkRate);};for(const step of b.parentElement.querySelectorAll('[data-speed-step]'))step.onclick=()=>{chunkPresets[i]=Math.max(.2,Math.min(2,Math.round((chunkPresets[i]+Number(step.dataset.speedStep)*.1)*10)/10));chunkRate=chunkPresets[i];saveChunkSpeed();selectPlaybackRate(chunkRate);};});
 renderChunkSpeed();
 let currentPlaybackRate=1;
 
@@ -2712,7 +2714,8 @@ function applySpeed(){
   for(const button of speedPresetButtons){
     button.setAttribute("aria-pressed",String(Number(button.textContent)===rate));
   }
-  if(playerReady&&rates.length){if(learningRun)applyChunkSpeed();else player.setPlaybackRate(rate);}
+  if(chunkRate!==rate){chunkRate=rate;saveChunkSpeed();}
+  if(playerReady&&rates.length)player.setPlaybackRate(rate);
 }
 $("#speed").onchange=applySpeed;
 
@@ -4199,7 +4202,7 @@ function playSelectedSentence(resetRunCount=true){
     playSentenceMode=true;
     play();
     setTimeout(updatePlayCurrentButtonState,60);
-  },250);
+  },currentSourceType==="youtube"?250:40);
 }
 
 function toggleSelectedSentencePlayback(){
@@ -4632,23 +4635,10 @@ if(isAppleTouchDevice){
 
   keyboardBridgeEnabled=true;
 
-  // Restore only after the actual click handlers have run. Never focus during touchend/pointerup.
-  function restoreFromGesture(e){
-    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe,video,input,select,textarea,[contenteditable]'))return;
-    if(subtitleSelectionActive())return;
-    keyboardBridgeEnabled=true;
-    if(!isRealEditor(document.activeElement))focusKeyboardBridge();
-  }
-  window.addEventListener('click',restoreFromGesture,false);
-  // Do not steal focus from native selectors or file pickers on change.
-  window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
-
-  document.addEventListener("visibilitychange",()=>{
-    if(!document.hidden)setTimeout(focusKeyboardBridge,120);
-  });
-
-  // 首次打开先尝试自动激活；如 Safari 拒绝自动 focus，可按 P 或点击普通网页区域。
-  setTimeout(focusKeyboardBridge,300);
+  // Only explicit activation or hardware shortcuts may focus the bridge.
+  // Touch and mouse controls must retain their native click behavior.
+  window.addEventListener("focus",updateKeyboardBadge);
+  document.addEventListener("visibilitychange",updateKeyboardBadge);
 
   // 防止 0/1/3/5/6/7/8/9 真正写进隐藏输入框，保持它一直为空。
   keyboardBridge.addEventListener("beforeinput",e=>e.preventDefault());
@@ -4755,7 +4745,7 @@ function handleHardwareShortcut(e){
   action();
   updateKeyboardBadge();
 
-  if(!isRealEditor(document.activeElement))focusKeyboardBridge();
+  if(!isRealEditor(document.activeElement)&&document.activeElement!==keyboardBridge)focusKeyboardBridge();
 }
 
 document.addEventListener("focusin",updateKeyboardBadge);
@@ -5183,7 +5173,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="11:12";
+  $("#buildTime").textContent="12-09 速度修复";
 }
 updateBuildTime();
 renderAll();
