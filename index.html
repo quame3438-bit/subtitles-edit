@@ -4635,10 +4635,23 @@ if(isAppleTouchDevice){
 
   keyboardBridgeEnabled=true;
 
-  // Only explicit activation or hardware shortcuts may focus the bridge.
-  // Touch and mouse controls must retain their native click behavior.
-  window.addEventListener("focus",updateKeyboardBadge);
-  document.addEventListener("visibilitychange",updateKeyboardBadge);
+  // Restore only after the actual click handlers have run. Never focus during touchend/pointerup.
+  function restoreFromGesture(e){
+    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe,video,input,select,textarea,[contenteditable]'))return;
+    if(subtitleSelectionActive())return;
+    keyboardBridgeEnabled=true;
+    if(!isRealEditor(document.activeElement))focusKeyboardBridge();
+  }
+  window.addEventListener('click',restoreFromGesture,false);
+  // Do not steal focus from native selectors or file pickers on change.
+  window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
+
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden)setTimeout(focusKeyboardBridge,120);
+  });
+
+  // 首次打开先尝试自动激活；如 Safari 拒绝自动 focus，可按 P 或点击普通网页区域。
+  setTimeout(focusKeyboardBridge,300);
 
   // 防止 0/1/3/5/6/7/8/9 真正写进隐藏输入框，保持它一直为空。
   keyboardBridge.addEventListener("beforeinput",e=>e.preventDefault());
