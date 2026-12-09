@@ -158,13 +158,13 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .cue-shift-controls select{height:var(--play-key-height);padding:2px 3px;font-size:13px;text-align:center;text-align-last:center}
 .card-collapse-toggle .collapse-title{flex:1}
 .video-card-header .collapse-title{flex:0 0 auto;white-space:nowrap;font-size:clamp(12px,3.5vw,15px)}
-.video-card-header .video-header-tools{display:flex;flex:1;min-width:0;gap:4px;justify-content:center}
-.video-card-header .video-header-tools button{flex:1;min-width:0;margin:0!important;padding:5px 2px!important;height:30px;font-size:clamp(10px,3vw,13px)!important;white-space:nowrap;background:#eee;color:#222;border-radius:8px}
+.video-card-header .video-header-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1;min-width:0;gap:4px;align-items:center}
+.video-card-header .video-header-tools button{width:100%;flex:1;min-width:0;margin:0!important;padding:5px 2px!important;height:30px;font-size:clamp(10px,3vw,13px)!important;white-space:nowrap;background:#eee;color:#222;border-radius:8px}
 .video-card-header #keyboardActivate[aria-pressed="true"]{background:#16803c;color:white}
 .video-card-header .card-move-actions{margin-left:0!important}
 #toggleNativeControls{margin-inline:auto;padding:6px 9px;font-size:14px;white-space:nowrap}
 .card:not(.collapsed) #toggleNativeControls:not([hidden]) + .card-move-actions{margin-left:0}
-.card.collapsed>.video-card-header #toggleNativeControls{display:none}
+.card.collapsed>.video-card-header .video-header-tools{display:none}
 .card-move-actions{display:flex;gap:5px;margin-left:auto}
 .card-move-actions button{background:#eee;color:#222;padding:5px 10px;border-radius:8px;font-size:17px;min-width:36px}.card-collapse-toggle{cursor:pointer}.card-move-actions{flex-shrink:0}
 /* CSS order prevents video element reparenting on Safari. */
@@ -276,7 +276,7 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 </div>
 <div class="card">
   <div class="ytbox"><div id="player"></div><video id="nativePlayer" controls playsinline preload="metadata"></video></div>
-  <button type="button" class="secondary" id="toggleNativeControls" aria-controls="nativePlayer" hidden>隐藏控件</button>
+  <button type="button" class="secondary" id="toggleNativeControls" aria-controls="nativePlayer" disabled>隐藏控件</button>
   <div id="videoStatus" class="status">可加载 YouTube、本地视频或网络视频直链</div>
 
 </div>
@@ -2379,7 +2379,7 @@ function loadNativeVideo(src,key,name,type){
   currentSourceType=type;currentSourceKey=key;nativeSourceName=name||"媒体";
   const video=$("#nativePlayer");
   $("#player").style.display="none";video.style.display="block";
-  $("#toggleNativeControls").hidden=false;
+  $("#toggleNativeControls").disabled=false;
   if(nativeObjectUrl&&nativeObjectUrl!==src){URL.revokeObjectURL(nativeObjectUrl);nativeObjectUrl="";}
   if(type==="local"||type==="audio")nativeObjectUrl=src;
   player=ensureNativePlayer();playerReady=false;setPlayerEnabled(false);
@@ -2409,7 +2409,7 @@ function createOrLoadVideo(id){
   lastMonitoredTime=null;lastMonitorWallTime=0;
   currentSourceType="youtube";currentSourceKey=id;
   const native=$("#nativePlayer");native.pause();native.style.display="none";
-  $("#toggleNativeControls").hidden=true;
+  $("#toggleNativeControls").disabled=true;
   $("#player").style.display="block";
   if(youtubePlayer && typeof youtubePlayer.loadVideoById==="function"){
     cancelSegmentPlay();
@@ -2571,7 +2571,7 @@ $("#localVideoFile").onchange=async function(){
     currentSourceType="local";currentSourceKey=selectedKey;
     $("#player").style.display="none";
     video.style.display="block";
-    $("#toggleNativeControls").hidden=false;
+    $("#toggleNativeControls").disabled=false;
     video.src=src;video.load();
     $("#videoStatus").textContent="视频已选择；如未自动播放，请点击视频上的播放键。字幕初始化异常："+(e?.message||e);
   }
@@ -2696,7 +2696,7 @@ try{const saved=JSON.parse(localStorage.getItem(chunkSpeedKey)||'null');if(saved
 function renderChunkSpeed(){chunkSpeedButtons.forEach((b,i)=>{b.textContent=chunkPresets[i].toFixed(1);b.setAttribute('aria-pressed',String(chunkPresets[i]===chunkRate));});}
 function saveChunkSpeed(){try{localStorage.setItem(chunkSpeedKey,JSON.stringify({rate:chunkRate,presets:chunkPresets}));}catch{}renderChunkSpeed();}
 function applyChunkSpeed(){if(!playerReady)return;const rates=availablePlaybackRates();if(rates.length)player.setPlaybackRate(rates.reduce((best,r)=>Math.abs(r-chunkRate)<Math.abs(best-chunkRate)?r:best,rates[0]));}
-chunkSpeedButtons.forEach((b,i)=>{b.onclick=()=>{chunkRate=chunkPresets[i];saveChunkSpeed();if(learningRun)applyChunkSpeed();};for(const step of b.parentElement.querySelectorAll('[data-speed-step]'))step.onclick=()=>{chunkPresets[i]=Math.max(.2,Math.min(2,Math.round((chunkPresets[i]+Number(step.dataset.speedStep)*.1)*10)/10));chunkRate=chunkPresets[i];saveChunkSpeed();if(learningRun)applyChunkSpeed();};});
+chunkSpeedButtons.forEach((b,i)=>{b.onclick=()=>{chunkRate=chunkPresets[i];saveChunkSpeed();if(playerReady)applyChunkSpeed();};for(const step of b.parentElement.querySelectorAll('[data-speed-step]'))step.onclick=()=>{chunkPresets[i]=Math.max(.2,Math.min(2,Math.round((chunkPresets[i]+Number(step.dataset.speedStep)*.1)*10)/10));chunkRate=chunkPresets[i];saveChunkSpeed();if(playerReady)applyChunkSpeed();};});
 renderChunkSpeed();
 let currentPlaybackRate=1;
 
@@ -2746,6 +2746,7 @@ for(const button of speedPresetButtons){
       const next=adjacentPlaybackRate(Number(button.textContent),Number(stepButton.dataset.speedStep));
       if(next===undefined)return;
       for(const peer of speedPresetButtons){if(peer.parentElement.getAttribute("aria-label")===button.parentElement.getAttribute("aria-label")){peer.textContent=formatPlaybackRate(next);peer.setAttribute("aria-pressed",String(next===currentPlaybackRate));}}
+      selectPlaybackRate(next);
     };
   }
 }
@@ -4631,31 +4632,15 @@ if(isAppleTouchDevice){
 
   keyboardBridgeEnabled=true;
 
-  keyboardBridge.addEventListener("blur",()=>{
-    setTimeout(()=>{
-      if(!isRealEditor(document.activeElement))focusKeyboardBridge();
-    },80);
-  });
-
-  // 在真实用户点击事件内同步恢复焦点，避免 Safari 拒绝延迟 focus。
+  // Restore only after the actual click handlers have run. Never focus during touchend/pointerup.
   function restoreFromGesture(e){
-    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe'))return;
-    const sel=window.getSelection();
-    if(sel && !sel.isCollapsed && $("#currentSubtitle").contains(sel.anchorNode))return;
-    subtitleTouchActive=false;
+    if(!e.isTrusted || isRealEditor(e.target) || e.target.closest?.('label,iframe,video,input,select,textarea,[contenteditable]'))return;
+    if(subtitleSelectionActive())return;
     keyboardBridgeEnabled=true;
-    focusKeyboardBridge(true);
+    if(!isRealEditor(document.activeElement))focusKeyboardBridge();
   }
-  document.addEventListener('pointerup',restoreFromGesture,true);
-  document.addEventListener('touchend',restoreFromGesture,true);
-  document.addEventListener('click',restoreFromGesture,true);
-  // 某些按钮在 click 处理过程中重新设置焦点，再尝试一次。
   window.addEventListener('click',restoreFromGesture,false);
-  document.addEventListener('change',e=>{
-    if(e.target.matches?.('select,input[type=checkbox],input[type=radio],input[type=file]')){
-      e.target.blur();focusKeyboardBridge(true);
-    }
-  });
+  // Do not steal focus from native selectors or file pickers on change.
   window.addEventListener("focus",()=>setTimeout(focusKeyboardBridge,80));
 
   document.addEventListener("visibilitychange",()=>{
@@ -5189,16 +5174,7 @@ $("#ytUrl").value="";
 subs=[];current=0;currentSubtitleName="";
 renderAll();
 
-let lastTouchEnd = 0;
-document.addEventListener("touchend", function(e){
-  if(e.target&&e.target.closest&&e.target.closest("textarea,input,#currentSubtitle,#playCurrent,#sentenceCutNumbers button,[contenteditable='true']"))return;
-  const now = Date.now();
-  if(now - lastTouchEnd <= 300){
-    e.preventDefault();
-  }
-  lastTouchEnd = now;
-}, {passive:false});
-
+// touch-action: manipulation already suppresses double-tap zoom; preserve every button tap.
 document.addEventListener("dblclick", function(e){
   if(e.target&&e.target.closest&&e.target.closest("textarea,input,#currentSubtitle,[contenteditable='true']"))return;
   e.preventDefault();
