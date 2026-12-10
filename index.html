@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>字幕编辑器 - 续播补听定位修复版</title>
+<title>字幕编辑器 - 快退声音修复版</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -225,7 +225,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 续播补听定位修复版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 快退声音修复版</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -2369,6 +2369,7 @@ function ensureNativePlayer(){
   });
   video.addEventListener("timeupdate",()=>{
     if(!playerReady || currentSourceType==="youtube")return;
+    if(transportSeek)return;
     if(monitorSentenceCuts(video.currentTime))return;
     if(!sentenceCaptionLocked || lockedSentenceIndex<0 || !subs[lockedSentenceIndex])return;
     if($("#sentenceAutoMode").value!=="single")return;
@@ -2405,6 +2406,7 @@ function ensureNativePlayer(){
 }
 
 function loadNativeVideo(src,key,name,type){
+  cancelTransportSeek();
   clearTimeout(subtitleSaveTimer);
   beginPositionMedia(key);
   cancelSegmentPlay();playSentenceMode=false;
@@ -2712,9 +2714,11 @@ function seek(t){
   syncSubtitleToVideoTime(target);
 }
 function play(){
+  cancelTransportSeek();
   if(playerReady && player){player.playVideo();}
 }
 function pause(){
+  cancelTransportSeek();
   if(playerReady && player) player.pauseVideo();
 }
 function isPlaying(){
@@ -2791,6 +2795,49 @@ for(const button of speedPresetButtons){
   }
 }
 
+// Manual transport: pause decoding, seek, then resume only when media is ready.
+let transportSeek=null;
+function cancelTransportSeek(){
+  if(!transportSeek)return;
+  transportSeek.cleanup();transportSeek=null;
+}
+function transportStepSeek(target,index){
+  if(currentSourceType==='youtube'){
+    if(index===undefined)seek(target);else seekKeepingSentence(target,index);
+    return;
+  }
+  const v=$('#nativePlayer');
+  if(Number.isFinite(v.duration))target=Math.min(target,v.duration);
+  const resume=transportSeek?transportSeek.resume:!v.paused;
+  cancelTransportSeek();
+  const source=v.currentSrc;
+  const rate=currentPlaybackRate;
+  const job={resume,target,cleanup:()=>{}};
+  transportSeek=job;
+  let timer;
+  const cleanup=()=>{clearTimeout(timer);for(const e of ['seeked','canplay','loadeddata'])v.removeEventListener(e,ready);};
+  job.cleanup=cleanup;
+  function ready(){
+    if(transportSeek!==job)return;
+    if(v.currentSrc!==source||player!==nativePlayerAdapter){cancelTransportSeek();return;}
+    if(v.seeking||v.readyState<3||Math.abs(v.currentTime-target)>.08)return;
+    cancelTransportSeek();
+    lastMonitoredTime=v.currentTime;lastMonitorWallTime=Date.now();
+    programmaticSeekUntil=Date.now()+900;
+    if(typeof learningRun!=='undefined'&&learningRun&&learningRun.deadline)learningRun.deadline=Date.now()+2000;
+    if(cutState?.run?.seekDeadline)cutState.run.seekDeadline=Date.now()+2000;
+    if(resume){v.defaultPlaybackRate=currentPlaybackRate||rate;v.playbackRate=currentPlaybackRate||rate;v.play().catch(()=>{$('#videoStatus').textContent='定位完成，请点击播放继续';});}
+    updatePlayCurrentButtonState();
+  }
+  sentencePausedAt=null;
+  v.pause();
+  for(const e of ['seeked','canplay','loadeddata'])v.addEventListener(e,ready);
+  if(index===undefined)seek(target);else seekKeepingSentence(target,index);
+  programmaticSeekUntil=Date.now()+15000;
+  timer=setTimeout(()=>{if(transportSeek!==job)return;cancelTransportSeek();$('#videoStatus').textContent='定位等待超时，请点击播放或重新快退';updatePlayCurrentButtonState();},15000);
+  queueMicrotask(ready);
+}
+function transportBaseTime(){return transportSeek?transportSeek.target:now();}
 function seekByStep(delta){
   cancelSegmentPlay();
   suppressAutoUntil=Date.now()+500;
@@ -2800,8 +2847,8 @@ function seekByStep(delta){
     const index=lockedSentenceIndex;
     const sentence=subs[index];
     const lastSafeTime=Math.max(sentence.start,sentence.end-0.05);
-    const target=Math.max(sentence.start,Math.min(lastSafeTime,now()+delta));
-    seekKeepingSentence(target,index);
+    const target=Math.max(sentence.start,Math.min(lastSafeTime,transportBaseTime()+delta));
+    transportStepSeek(target,index);
     $("#sentenceStatus").textContent=isPlaying()
       ? `🔒 第${index+1}句内${delta<0?"快退":"快进"} · 继续播放本句`
       : `⏸ 第${index+1}句内${delta<0?"快退":"快进"} · 仍暂停并锁定本句`;
@@ -2810,7 +2857,7 @@ function seekByStep(delta){
   }
 
   cancelSentencePlay();
-  seek(now()+delta);
+  transportStepSeek(Math.max(0,transportBaseTime()+delta));
 }
 
 $("#rewind").onclick=function(){
@@ -2820,6 +2867,7 @@ $("#forward").onclick=function(){
   seekByStep(Number($("#forwardStep").value)||1);
 };
 function handleMainPlayClick(event){
+  if(transportSeek){cancelTransportSeek();updatePlayCurrentButtonState();return;}
   const mode=$("#sentenceAutoMode").value;
   if(typeof learningPart==="function"&&learningPart()){
     toggleLearning(event);
@@ -4908,6 +4956,7 @@ function startMonitor(){
     const elapsed=lastMonitorWallTime ? (wallNow-lastMonitorWallTime)/1000 : 0;
     lastMonitoredTime=t;
     lastMonitorWallTime=wallNow;
+    if(transportSeek)return;
     if(monitorSentenceCuts(t))return;
 
     // “播放本段”期间锁定当前段落字幕，到结束点先停止，不能提前跳到下一段。
@@ -5312,7 +5361,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-10 续播补听定位修复版";
+  $("#buildTime").textContent="12-10 快退声音修复版";
 }
 updateBuildTime();
 renderAll();
@@ -5931,6 +5980,7 @@ for(const k of ['gpt','doubao']){const el=document.getElementById(k+'Analysis'),
 for(const k of ['gpt','doubao'])document.getElementById(k+'ChunkStart').onclick=()=>{const cue=subs[current],el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');if(!cue){status.textContent='请先选择字幕';return;}const chunks=parseLearning(el.value,cue);learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=el.value;el.dataset.savedValue=el.value;if(!chunks){status.textContent='未识别有效语块或英文与原句不一致，已保存分析并保留原语块';scheduleSubtitleSave();return;}stopLearning();cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;renderLearning(true);syncTimeEditor(true);scheduleSubtitleSave();status.textContent='已绑定 '+chunks.length+' 个语块（初始时间为估算，可微调）';};
 function navigateLearning(dir){const parts=subs[current]?._learning?.chunks||[];if(!parts.length||!learningSelected.size){document.getElementById(dir<0?'prev':'next').click();return;}const i=Math.max(0,Math.min(parts.length-1,learningIndex+dir));learningSelected.clear();learningSelected.add(i);learningIndex=i;renderLearning(true);syncTimeEditor(true);playLearning();}
 function toggleLearning(event){
+  if(transportSeek){cancelTransportSeek();updatePlayCurrentButtonState();return;}
   if(!learningSelected.size){
     handleSentencePlayClick(event);
     return;
@@ -5970,9 +6020,9 @@ function seekLearningStep(dir){
   const r=learningRun;
   const p=r?r.parts[r.position]:learningPart();
   if(!p || !Number.isFinite(p.start) || !Number.isFinite(p.end)){seekByStep(delta);return;}
-  const target=Math.max(p.start,Math.min(Math.max(p.start,p.end-.05),now()+delta));
+  const target=Math.max(p.start,Math.min(Math.max(p.start,p.end-.05),transportBaseTime()+delta));
   if(r){r.resumeAt=0;r.deadline=(r.pausedAt??Date.now())+2000;}
-  seekKeepingSentence(target,current);
+  transportStepSeek(target,current);
 }
 $('#chunkRewind').onclick=()=>seekLearningStep(-1);
 $('#chunkForward').onclick=()=>seekLearningStep(1);
