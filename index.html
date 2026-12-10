@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>字幕编辑器 - 续播补听微调版</title>
+<title>字幕编辑器 - 续播补听 1–100 毫秒版</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -225,7 +225,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 续播补听微调版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 续播补听 1–100 毫秒版</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -363,26 +363,6 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
     <label class="sentence-resume-setting">整句续播补听
       <select id="sentenceResumeReplay">
         <option value="0">关闭</option>
-        <option value="10">10 毫秒</option>
-        <option value="20">20 毫秒</option>
-        <option value="30">30 毫秒</option>
-        <option value="40">40 毫秒</option>
-        <option value="50">50 毫秒</option>
-        <option value="60">60 毫秒</option>
-        <option value="70">70 毫秒</option>
-        <option value="80">80 毫秒</option>
-        <option value="90">90 毫秒</option>
-        <option value="100">100 毫秒</option>
-        <option value="110">110 毫秒</option>
-        <option value="120">120 毫秒</option>
-        <option value="130">130 毫秒</option>
-        <option value="140">140 毫秒</option>
-        <option value="150">150 毫秒</option>
-        <option value="160">160 毫秒</option>
-        <option value="170">170 毫秒</option>
-        <option value="180">180 毫秒</option>
-        <option value="190">190 毫秒</option>
-        <option value="200" selected>200 毫秒</option>
       </select>
     </label>
   </div>
@@ -1120,6 +1100,11 @@ $("#sentenceAutoInterval").value=Array.from($("#sentenceAutoInterval").options,o
   ? savedSentenceAutoInterval
   : "0";
 const sentenceResumeReplay=$("#sentenceResumeReplay");
+for(let milliseconds=1;milliseconds<=100;milliseconds++){
+  const option=new Option(`${milliseconds} 毫秒`,String(milliseconds));
+  sentenceResumeReplay.add(option);
+}
+sentenceResumeReplay.value="100";
 const savedSentenceResumeReplay=localStorage.getItem(SENTENCE_RESUME_REPLAY_KEY);
 if(Array.from(sentenceResumeReplay.options,option=>option.value).includes(savedSentenceResumeReplay)){
   sentenceResumeReplay.value=savedSentenceResumeReplay;
@@ -5286,7 +5271,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-10 续播补听微调版";
+  $("#buildTime").textContent="12-10 续播补听 1–100 毫秒版";
 }
 updateBuildTime();
 renderAll();
