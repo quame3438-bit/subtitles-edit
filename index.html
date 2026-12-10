@@ -4364,9 +4364,11 @@ $("#playCurrent").onclick=function(){
   const mode=$("#sentenceAutoMode").value;
   const time=performance.now();
   const cue=subs[current];
+  const stoppingPlayback=isPlaying()||!!sentenceStartTimer||!!sentenceAutoTimer;
   const doubleClick=mode==="single"&&lastSentenceButtonCue===cue&&time-lastSentenceButtonClick<=400;
-  lastSentenceButtonClick=doubleClick?0:time;
-  lastSentenceButtonCue=mode==="single"&&!doubleClick?cue:null;
+  lastSentenceButtonClick=time;
+  // 暂停后的下一次点击用于续播，即使两次点击相隔不到 400 毫秒。
+  lastSentenceButtonCue=mode==="single"&&!doubleClick&&!stoppingPlayback?cue:null;
   if(doubleClick){
     playSelectedSentence();
     return;
