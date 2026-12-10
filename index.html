@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>字幕编辑器 - 续播补听 1–100 毫秒版</title>
+<title>字幕编辑器 - 续播补听定位修复版</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -225,7 +225,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 续播补听 1–100 毫秒版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 续播补听定位修复版</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -4260,6 +4260,46 @@ function playSelectedSentence(resetRunCount=true){
   },currentSourceType==="youtube"?250:40);
 }
 
+function resumeSentenceAfterSeek(pausedAt,target,index){
+  const cue=subs[index];
+  const youtube=currentSourceType==="youtube";
+  const media=$("#nativePlayer");
+  const oldTime=now();
+  const generation=sentencePlaybackGeneration;
+  const deadline=Date.now()+1800;
+  seekKeepingSentence(target,index);
+  const seekWindow=deadline+200;
+  programmaticSeekUntil=seekWindow;
+  $("#sentenceStatus").textContent=`正在定位补听起点 ${fmt(target)}`;
+  const waitForPosition=()=>{
+    if(generation!==sentencePlaybackGeneration)return;
+    sentenceStartTimer=null;
+    if(!playerReady||subs[current]!==cue||lockedSentenceIndex!==index||
+       programmaticSeekUntil!==seekWindow)return;
+    const actual=now();
+    const atTarget=Math.abs(actual-target)<0.0005;
+    const movedBack=actual>=cue.start&&actual<oldTime-0.0005;
+    const ready=youtube?(atTarget||(movedBack&&actual<target))
+      :!media.seeking&&(atTarget||movedBack);
+    if(!ready){
+      if(Date.now()<deadline){
+        sentenceStartTimer=setTimeout(waitForPosition,25);
+      }else{
+        sentencePausedAt=pausedAt;
+        $("#sentenceStatus").textContent=`未能定位到 ${fmt(target)}，仍暂停，可再点继续本句`;
+        updatePlayCurrentButtonState();
+      }
+      return;
+    }
+    suppressAutoUntil=Date.now()+300;
+    $("#sentenceStatus").textContent=
+      `▶️ 继续第${index+1}句 · 本次回退 ${Math.round((pausedAt-actual)*1000)} 毫秒 · 起点 ${fmt(actual)}`;
+    play();
+    setTimeout(updatePlayCurrentButtonState,60);
+  };
+  sentenceStartTimer=setTimeout(waitForPosition,25);
+}
+
 function toggleSelectedSentencePlayback(){
   if(!playerReady||!subs.length)return;
   const sameLockedSentence=sentenceCaptionLocked&&lockedSentenceIndex===current&&!!subs[current];
@@ -4300,7 +4340,8 @@ function toggleSelectedSentencePlayback(){
         seekKeepingSentence(sentence.start,current);
       }else if(Number(sentenceResumeReplay.value)>0){
         const replaySeconds=Number(sentenceResumeReplay.value)/1000;
-        seekKeepingSentence(Math.max(sentence.start,t-replaySeconds),current);
+        resumeSentenceAfterSeek(t,Math.max(sentence.start,t-replaySeconds),current);
+        return;
       }else{
         restoreSentencePausePoint();
       }
@@ -4906,7 +4947,7 @@ function startMonitor(){
     // 分段播放不依赖字幕；没有导入字幕时也必须按结束点停止。
     if(!subs.length)return;
 
-    if(sentencePausedAt!==null)return;
+    if(sentencePausedAt!==null||sentenceStartTimer)return;
 
     // 本句句尾硬保护：即使 Safari 的 pause 异步延迟，仍不允许跨句播放。
     if(singleSentenceBoundaryReached(t) && (isPlaying() || playSentenceMode))pause();
@@ -5271,7 +5312,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-10 续播补听 1–100 毫秒版";
+  $("#buildTime").textContent="12-10 续播补听定位修复版";
 }
 updateBuildTime();
 renderAll();
