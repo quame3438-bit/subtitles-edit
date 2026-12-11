@@ -360,7 +360,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
     <label>播放次数
       <select id="sentencePlayTimes"></select>
     </label>
-    <label class="sentence-resume-setting">暂停后续播回退
+    <label class="sentence-resume-setting">屏幕按钮续播回退
       <select id="sentenceResumeReplay">
         <option value="0">关闭</option>
       </select>
@@ -2819,7 +2819,7 @@ $("#rewind").onclick=function(){
 $("#forward").onclick=function(){
   seekByStep(Number($("#forwardStep").value)||1);
 };
-function handleMainPlayClick(event){
+function handleMainPlayClick(event, fromKeyboard=false){
   const mode=$("#sentenceAutoMode").value;
   if(typeof learningPart==="function"&&learningPart()){
     toggleLearning(event);
@@ -2830,7 +2830,7 @@ function handleMainPlayClick(event){
     return;
   }
   if(subs[current]&&mode!=="continuous"){
-    if(!$("#playCurrent").disabled)handleSentencePlayClick(event);
+    if(!$("#playCurrent").disabled)handleSentencePlayClick(event,fromKeyboard);
     return;
   }
   const wasPlaying=isPlaying();
@@ -4301,7 +4301,7 @@ function resumeSentenceAfterSeek(pausedAt,target,index){
   sentenceStartTimer=setTimeout(waitForPosition,25);
 }
 
-function toggleSelectedSentencePlayback(){
+function toggleSelectedSentencePlayback(fromKeyboard=false){
   if(!playerReady||!subs.length)return;
   const sameLockedSentence=sentenceCaptionLocked&&lockedSentenceIndex===current&&!!subs[current];
 
@@ -4330,20 +4330,21 @@ function toggleSelectedSentencePlayback(){
 
   if(sameLockedSentence&&playSentenceMode){
     if(sentencePausedAt===null&&isPlaying()){
-      sentencePausedAt=now();
+      const pausedAt=now();
+      sentencePausedAt=fromKeyboard?null:pausedAt;
       pause();
-      $("#sentenceStatus").textContent=`⏸ 第${current+1}句暂停于 ${fmt(sentencePausedAt)}`;
+      $("#sentenceStatus").textContent=`⏸ 第${current+1}句暂停于 ${fmt(pausedAt)}`;
       updatePlayCurrentButtonState();
     }else{
       const sentence=subs[current];
       const t=sentencePausedAt??now();
       if(t<sentence.start-0.025||t>=sentence.end){
         seekKeepingSentence(sentence.start,current);
-      }else if(Number(sentenceResumeReplay.value)>0){
+      }else if(!fromKeyboard&&Number(sentenceResumeReplay.value)>0){
         const replaySeconds=Number(sentenceResumeReplay.value)/1000;
         resumeSentenceAfterSeek(t,Math.max(sentence.start,t-replaySeconds),current);
         return;
-      }else{
+      }else if(!fromKeyboard){
         restoreSentencePausePoint();
       }
       sentencePausedAt=null;
@@ -4467,7 +4468,7 @@ function isPlaybackDoubleClick(event,target){
   return false;
 }
 
-function handleSentencePlayClick(event){
+function handleSentencePlayClick(event, fromKeyboard=false){
   if(!playerReady||!subs[current])return;
   if($("#sentenceAutoMode").value==="cut"){
     if(cutState?.selected.size){
@@ -4480,7 +4481,7 @@ function handleSentencePlayClick(event){
     playSelectedSentence();
     return;
   }
-  toggleSelectedSentencePlayback();
+  toggleSelectedSentencePlayback(fromKeyboard);
 }
 $("#playCurrent").onclick=handleSentencePlayClick;
 
@@ -4859,14 +4860,14 @@ function handleHardwareShortcut(e){
     Numpad0:()=>$("#playSegment").click(),
     ArrowLeft:()=>$("#prevSegment").click(),
     ArrowRight:()=>$("#nextSegment").click(),
-    Space:()=>{if(!$("#togglePlay").disabled)handleMainPlayClick();},
-    MediaPlayPause:()=>{if(!$("#togglePlay").disabled)handleMainPlayClick();},
+    Space:()=>{if(!$("#togglePlay").disabled)handleMainPlayClick(undefined,true);},
+    MediaPlayPause:()=>{if(!$("#togglePlay").disabled)handleMainPlayClick(undefined,true);},
     Numpad1:()=>$("#rewind").click(),
     Numpad3:()=>$("#forward").click(),
     Numpad5:()=>adjustPlaybackSpeedStep(-1),
     Numpad6:()=>adjustPlaybackSpeedStep(1),
     Numpad7:()=>$("#prev").click(),
-    Numpad8:()=>{if(!$("#playCurrent").disabled)handleSentencePlayClick();},
+    Numpad8:()=>{if(!$("#playCurrent").disabled)handleSentencePlayClick(undefined,true);},
     Numpad9:()=>$("#next").click(),
     KeyQ:()=>$("#splitCurrentCue").click(),
     KeyW:()=>$("#mergeNextCue").click(),
