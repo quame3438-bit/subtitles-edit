@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>字幕编辑器 - 快退声音修复版</title>
+<title>字幕编辑器 - 停用自定义分段版</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -32,9 +32,6 @@ h1{font-size:24px;margin:8px 0 4px}
 .sentence-play-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;margin-top:10px}
 .sentence-play-settings label{min-width:0;text-align:center;font-size:15px}
 .sentence-play-settings select{margin-top:4px;text-align:center;text-align-last:center}
-.sentence-play-settings .sentence-resume-setting{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px}
-.sentence-play-settings .sentence-resume-setting select{width:auto;margin:0}
-#playCurrent,#chunkPlay,#togglePlay,#cueTogglePlay{touch-action:manipulation}
 .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .controls button{flex:1;min-width:88px}
 button,.filebtn{border:0;border-radius:12px;padding:11px 13px;background:#111;color:#fff;font-size:15px;text-align:center}
@@ -225,7 +222,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-10 快退声音修复版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-09 速度修复</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -359,11 +356,6 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
     </label>
     <label>播放次数
       <select id="sentencePlayTimes"></select>
-    </label>
-    <label class="sentence-resume-setting">整句续播补听
-      <select id="sentenceResumeReplay">
-        <option value="0">关闭</option>
-      </select>
     </label>
   </div>
   <div id="sentenceStatus" class="status">本句播放 · 1遍：播放1遍后停止</div>
@@ -957,7 +949,6 @@ let sentenceCaptionLocked = false;
 let lockedSentenceIndex = -1;
 let sentenceAutoTimer = null;
 let sentenceStartTimer = null;
-let sentencePausedAt = null;
 let sentenceRunPlayCount = 0;
 let sentencePlaybackGeneration=0;
 let sentenceEndHandling=false;
@@ -995,7 +986,6 @@ const SEGMENT_AUTO_MODE_KEY="ytSegmentAutoMode:v1";
 const SEGMENT_AUTO_INTERVAL_KEY="ytSegmentAutoInterval:v1";
 const SENTENCE_AUTO_MODE_KEY="ytSentenceAutoMode:v1";
 const SENTENCE_AUTO_INTERVAL_KEY="ytSentenceAutoInterval:v1";
-const SENTENCE_RESUME_REPLAY_KEY="ytSentenceResumeReplayMs:v1";
 const SENTENCE_PLAY_TIMES_KEY="ytSentencePlayTimes:v1";
 const AI_LIST_KEY="ytAiListeningItems:v1";
 const AI_FOLDER_KEY="ytAiListeningFolders:v1";
@@ -1099,17 +1089,6 @@ const savedSentenceAutoInterval=localStorage.getItem(SENTENCE_AUTO_INTERVAL_KEY)
 $("#sentenceAutoInterval").value=Array.from($("#sentenceAutoInterval").options,o=>o.value).includes(savedSentenceAutoInterval)
   ? savedSentenceAutoInterval
   : "0";
-const sentenceResumeReplay=$("#sentenceResumeReplay");
-for(let milliseconds=1;milliseconds<=100;milliseconds++){
-  const option=new Option(`${milliseconds} 毫秒`,String(milliseconds));
-  sentenceResumeReplay.add(option);
-}
-sentenceResumeReplay.value="100";
-const savedSentenceResumeReplay=localStorage.getItem(SENTENCE_RESUME_REPLAY_KEY);
-if(Array.from(sentenceResumeReplay.options,option=>option.value).includes(savedSentenceResumeReplay)){
-  sentenceResumeReplay.value=savedSentenceResumeReplay;
-}
-sentenceResumeReplay.onchange=()=>localStorage.setItem(SENTENCE_RESUME_REPLAY_KEY,sentenceResumeReplay.value);
 const savedSentencePlayTimes=localStorage.getItem(SENTENCE_PLAY_TIMES_KEY);
 $("#sentencePlayTimes").value=["infinite","1","2","3","4","5","6","7","8","9","10","20","30","40","50","60","70","80","90","100"].includes(savedSentencePlayTimes)
   ? savedSentencePlayTimes
@@ -2124,7 +2103,6 @@ async function collectCompleteBackup(){
     sentenceAutoMode:$("#sentenceAutoMode").value,
     sentenceAutoInterval:$("#sentenceAutoInterval").value,
     sentencePlayTimes:$("#sentencePlayTimes").value,
-    sentenceResumeReplay:sentenceResumeReplay.value,
     segmentStores:collectSegmentStores(),
     subtitleStore:readSubtitleStore(),
     activeVocabBookId,
@@ -2247,11 +2225,6 @@ $("#importCompleteJson").onchange=async function(){
       $("#sentencePlayTimes").value=String(data.sentencePlayTimes);
       localStorage.setItem(SENTENCE_PLAY_TIMES_KEY,String(data.sentencePlayTimes));
     }
-    const restoredReplay=String(data.sentenceResumeReplay);
-    if(Array.from(sentenceResumeReplay.options,option=>option.value).includes(restoredReplay)){
-      sentenceResumeReplay.value=restoredReplay;
-      sentenceResumeReplay.onchange();
-    }
     const restoredUrl=String(data.currentUrl||data.lastVideoUrl||"");
     localStorage.setItem(LAST_VIDEO_URL_KEY,restoredUrl);
     vocabBooks=imported;
@@ -2357,10 +2330,6 @@ function ensureNativePlayer(){
     if(currentSourceType==="direct")setTimeout(()=>autoSaveCurrentVideo(true),100);
   });
   video.addEventListener("play",()=>{
-    if(player===nativePlayerAdapter&&sentencePausedAt!==null){
-      restoreSentencePausePoint();
-      sentencePausedAt=null;
-    }
     guardNativeSingleSentence(video.currentTime);
     $("#togglePlay").textContent="⏸ 暂停";
     updatePlayCurrentButtonState();
@@ -2369,17 +2338,15 @@ function ensureNativePlayer(){
   });
   video.addEventListener("timeupdate",()=>{
     if(!playerReady || currentSourceType==="youtube")return;
-    if(transportSeek)return;
     if(monitorSentenceCuts(video.currentTime))return;
     if(!sentenceCaptionLocked || lockedSentenceIndex<0 || !subs[lockedSentenceIndex])return;
     if($("#sentenceAutoMode").value!=="single")return;
     if(!(playSentenceMode || sentenceEndHandling || sentenceHardStopIndex===lockedSentenceIndex))return;
-    if(video.currentTime>=subs[lockedSentenceIndex].end && !video.paused){
+    if(video.currentTime>=subs[lockedSentenceIndex].end-0.025 && !video.paused){
       video.pause();
     }
   });
   video.addEventListener("pause",()=>{
-    if(player===nativePlayerAdapter)restoreSentencePausePoint();
     savePlaybackPosition(true);
     $("#togglePlay").textContent="▶️ 播放";
     updatePlayCurrentButtonState();
@@ -2406,7 +2373,6 @@ function ensureNativePlayer(){
 }
 
 function loadNativeVideo(src,key,name,type){
-  cancelTransportSeek();
   clearTimeout(subtitleSaveTimer);
   beginPositionMedia(key);
   cancelSegmentPlay();playSentenceMode=false;
@@ -2491,16 +2457,11 @@ function createOrLoadVideo(id){
           setPlayerEnabled(true);
         }
         if(e.data===YT.PlayerState.PLAYING||e.data===YT.PlayerState.CUED)restorePlaybackPosition();
-        if(e.data===YT.PlayerState.PAUSED)restoreSentencePausePoint();
         if(e.data===YT.PlayerState.PAUSED||e.data===YT.PlayerState.ENDED)savePlaybackPosition(true);
         $("#togglePlay").textContent =
           e.data===YT.PlayerState.PLAYING ? "⏸ 暂停" : "▶️ 播放";
         updatePlayCurrentButtonState();
         if(e.data===YT.PlayerState.PLAYING){
-          if(sentencePausedAt!==null){
-            restoreSentencePausePoint();
-            sentencePausedAt=null;
-          }
           guardNativeSingleSentence(now());
           updatePlayCurrentButtonState();
           startMonitor();
@@ -2714,11 +2675,9 @@ function seek(t){
   syncSubtitleToVideoTime(target);
 }
 function play(){
-  cancelTransportSeek();
   if(playerReady && player){player.playVideo();}
 }
 function pause(){
-  cancelTransportSeek();
   if(playerReady && player) player.pauseVideo();
 }
 function isPlaying(){
@@ -2795,49 +2754,6 @@ for(const button of speedPresetButtons){
   }
 }
 
-// Manual transport: pause decoding, seek, then resume only when media is ready.
-let transportSeek=null;
-function cancelTransportSeek(){
-  if(!transportSeek)return;
-  transportSeek.cleanup();transportSeek=null;
-}
-function transportStepSeek(target,index){
-  if(currentSourceType==='youtube'){
-    if(index===undefined)seek(target);else seekKeepingSentence(target,index);
-    return;
-  }
-  const v=$('#nativePlayer');
-  if(Number.isFinite(v.duration))target=Math.min(target,v.duration);
-  const resume=transportSeek?transportSeek.resume:!v.paused;
-  cancelTransportSeek();
-  const source=v.currentSrc;
-  const rate=currentPlaybackRate;
-  const job={resume,target,cleanup:()=>{}};
-  transportSeek=job;
-  let timer;
-  const cleanup=()=>{clearTimeout(timer);for(const e of ['seeked','canplay','loadeddata'])v.removeEventListener(e,ready);};
-  job.cleanup=cleanup;
-  function ready(){
-    if(transportSeek!==job)return;
-    if(v.currentSrc!==source||player!==nativePlayerAdapter){cancelTransportSeek();return;}
-    if(v.seeking||v.readyState<3||Math.abs(v.currentTime-target)>.08)return;
-    cancelTransportSeek();
-    lastMonitoredTime=v.currentTime;lastMonitorWallTime=Date.now();
-    programmaticSeekUntil=Date.now()+900;
-    if(typeof learningRun!=='undefined'&&learningRun&&learningRun.deadline)learningRun.deadline=Date.now()+2000;
-    if(cutState?.run?.seekDeadline)cutState.run.seekDeadline=Date.now()+2000;
-    if(resume){v.defaultPlaybackRate=currentPlaybackRate||rate;v.playbackRate=currentPlaybackRate||rate;v.play().catch(()=>{$('#videoStatus').textContent='定位完成，请点击播放继续';});}
-    updatePlayCurrentButtonState();
-  }
-  sentencePausedAt=null;
-  v.pause();
-  for(const e of ['seeked','canplay','loadeddata'])v.addEventListener(e,ready);
-  if(index===undefined)seek(target);else seekKeepingSentence(target,index);
-  programmaticSeekUntil=Date.now()+15000;
-  timer=setTimeout(()=>{if(transportSeek!==job)return;cancelTransportSeek();$('#videoStatus').textContent='定位等待超时，请点击播放或重新快退';updatePlayCurrentButtonState();},15000);
-  queueMicrotask(ready);
-}
-function transportBaseTime(){return transportSeek?transportSeek.target:now();}
 function seekByStep(delta){
   cancelSegmentPlay();
   suppressAutoUntil=Date.now()+500;
@@ -2847,8 +2763,8 @@ function seekByStep(delta){
     const index=lockedSentenceIndex;
     const sentence=subs[index];
     const lastSafeTime=Math.max(sentence.start,sentence.end-0.05);
-    const target=Math.max(sentence.start,Math.min(lastSafeTime,transportBaseTime()+delta));
-    transportStepSeek(target,index);
+    const target=Math.max(sentence.start,Math.min(lastSafeTime,now()+delta));
+    seekKeepingSentence(target,index);
     $("#sentenceStatus").textContent=isPlaying()
       ? `🔒 第${index+1}句内${delta<0?"快退":"快进"} · 继续播放本句`
       : `⏸ 第${index+1}句内${delta<0?"快退":"快进"} · 仍暂停并锁定本句`;
@@ -2857,7 +2773,7 @@ function seekByStep(delta){
   }
 
   cancelSentencePlay();
-  transportStepSeek(Math.max(0,transportBaseTime()+delta));
+  seek(now()+delta);
 }
 
 $("#rewind").onclick=function(){
@@ -2866,11 +2782,10 @@ $("#rewind").onclick=function(){
 $("#forward").onclick=function(){
   seekByStep(Number($("#forwardStep").value)||1);
 };
-function handleMainPlayClick(event){
-  if(transportSeek){cancelTransportSeek();updatePlayCurrentButtonState();return;}
+function togglePlayback(fromKeyboard=false){
   const mode=$("#sentenceAutoMode").value;
   if(typeof learningPart==="function"&&learningPart()){
-    toggleLearning(event);
+    toggleLearning();
     return;
   }
   if(mode==="cut"&&cutState?.selected.size){
@@ -2878,7 +2793,7 @@ function handleMainPlayClick(event){
     return;
   }
   if(subs[current]&&mode!=="continuous"){
-    handleSentencePlayClick(event);
+    if(!$("#playCurrent").disabled) handlePlayCurrent(!fromKeyboard);
     return;
   }
   const wasPlaying=isPlaying();
@@ -2900,7 +2815,7 @@ function handleMainPlayClick(event){
     },120);
   }
 }
-$("#togglePlay").onclick=handleMainPlayClick;
+$("#togglePlay").onclick=()=>togglePlayback();
 
 function fmtSegmentTime(sec){
   sec=Math.max(0,Number(sec)||0);
@@ -4111,7 +4026,6 @@ window.removeSub=function(i){
 };
 
 function cancelSentencePlay(){
-  sentencePausedAt=null;
   if(typeof stopLearning==="function")stopLearning();
   if(cutState)clearSentenceCutRun();
   sentencePlaybackGeneration++;
@@ -4132,36 +4046,20 @@ function updatePlayCurrentButtonState(){
   if(!button)return;
   const sameLockedSentence=sentenceCaptionLocked&&lockedSentenceIndex===current&&!!subs[current];
   const mode=$("#sentenceAutoMode").value;
-  const continuous=mode==="continuous";
-  const playing=sentencePausedAt===null&&isPlaying();
-  const canResume=sameLockedSentence&&playSentenceMode;
   if(mode==="cut"&&cutState?.selected.size){
     button.textContent=cutState.run&&!cutState.run.paused?"暂停本段":"播放本段";
-  }else if(canResume){
-    button.textContent=playing?(continuous?"暂停连续播放":"暂停本句")
-      :(continuous?"继续连续播放":"继续本句");
-  }else{
-    button.textContent=continuous?"连续播放":"播放本句";
+    return;
   }
-
-  // 没选语块时，此按钮转发到整句播放，显示相同的播放状态。
-  const chunkButton=$("#chunkPlay");
-  if(chunkButton&&!learningSelected?.size){
-    chunkButton.textContent=mode==="cut"&&cutState?.selected.size
-      ?button.textContent
-      :canResume?(playing?"暂停":"继续本句"):"播放";
+  const label=mode==="continuous"?"连续播放":"播放本句";
+  if(!sameLockedSentence||!playSentenceMode){
+    button.textContent=label;
+    return;
   }
-}
-
-function restoreSentencePausePoint(){
-  if(sentencePausedAt===null||!playerReady||!player)return;
-  if(Math.abs(now()-sentencePausedAt)<=0.001)return;
-  programmaticSeekUntil=Date.now()+900;
-  player.seekTo(sentencePausedAt,true);
+  button.textContent=isPlaying()?(mode==="continuous"?"暂停连续播放":"暂停本句")
+    :(mode==="continuous"?"继续连续播放":"继续本句");
 }
 
 function seekKeepingSentence(time,index){
-  sentencePausedAt=null;
   const target=Math.max(0,Number(time)||0);
   programmaticSeekUntil=Date.now()+900;
   if(playerReady&&player)player.seekTo(target,true);
@@ -4210,7 +4108,7 @@ function parseNewCueTime(value){
   return Number.isFinite(result)?Math.round(result*1000)/1000:NaN;
 }
 $("#cueRewind").onclick=()=>$("#rewind").click();
-$("#cueTogglePlay").onclick=handleMainPlayClick;
+$("#cueTogglePlay").onclick=()=>$("#togglePlay").click();
 $("#cueForward").onclick=()=>$("#forward").click();
 $("#markCueStart").onclick=()=>{if(playerReady)$("#newCueStart").value=fmt(now());};
 $("#markCueEnd").onclick=()=>{if(playerReady)$("#newCueEnd").value=fmt(now());};
@@ -4261,7 +4159,7 @@ function guardNativeSingleSentence(time){
   lockedSentenceIndex=index;
   playSentenceMode=true;
   playbackCountMode="sentence";
-  if(time<cue.start||time>=cue.end)seekKeepingSentence(cue.start,index);
+  if(time<cue.start||time>=cue.end-0.025)seekKeepingSentence(cue.start,index);
   else{current=index;updateTop();}
   $("#sentenceStatus").textContent=`▶️ 播放第${index+1}句 · 句尾自动停止`;
   updatePlayCurrentButtonState();
@@ -4271,7 +4169,7 @@ function singleSentenceBoundaryReached(time){
   return $("#sentenceAutoMode").value==="single"&&sentenceCaptionLocked&&
     !!subs[lockedSentenceIndex]&&
     (playSentenceMode||sentenceEndHandling||sentenceHardStopIndex===lockedSentenceIndex)&&
-    time>=subs[lockedSentenceIndex].end;
+    time>=subs[lockedSentenceIndex].end-0.025;
 }
 
 function playSelectedSentence(resetRunCount=true){
@@ -4308,46 +4206,6 @@ function playSelectedSentence(resetRunCount=true){
   },currentSourceType==="youtube"?250:40);
 }
 
-function resumeSentenceAfterSeek(pausedAt,target,index){
-  const cue=subs[index];
-  const youtube=currentSourceType==="youtube";
-  const media=$("#nativePlayer");
-  const oldTime=now();
-  const generation=sentencePlaybackGeneration;
-  const deadline=Date.now()+1800;
-  seekKeepingSentence(target,index);
-  const seekWindow=deadline+200;
-  programmaticSeekUntil=seekWindow;
-  $("#sentenceStatus").textContent=`正在定位补听起点 ${fmt(target)}`;
-  const waitForPosition=()=>{
-    if(generation!==sentencePlaybackGeneration)return;
-    sentenceStartTimer=null;
-    if(!playerReady||subs[current]!==cue||lockedSentenceIndex!==index||
-       programmaticSeekUntil!==seekWindow)return;
-    const actual=now();
-    const atTarget=Math.abs(actual-target)<0.0005;
-    const movedBack=actual>=cue.start&&actual<oldTime-0.0005;
-    const ready=youtube?(atTarget||(movedBack&&actual<target))
-      :!media.seeking&&(atTarget||movedBack);
-    if(!ready){
-      if(Date.now()<deadline){
-        sentenceStartTimer=setTimeout(waitForPosition,25);
-      }else{
-        sentencePausedAt=pausedAt;
-        $("#sentenceStatus").textContent=`未能定位到 ${fmt(target)}，仍暂停，可再点继续本句`;
-        updatePlayCurrentButtonState();
-      }
-      return;
-    }
-    suppressAutoUntil=Date.now()+300;
-    $("#sentenceStatus").textContent=
-      `▶️ 继续第${index+1}句 · 本次回退 ${Math.round((pausedAt-actual)*1000)} 毫秒 · 起点 ${fmt(actual)}`;
-    play();
-    setTimeout(updatePlayCurrentButtonState,60);
-  };
-  sentenceStartTimer=setTimeout(waitForPosition,25);
-}
-
 function toggleSelectedSentencePlayback(){
   if(!playerReady||!subs.length)return;
   const sameLockedSentence=sentenceCaptionLocked&&lockedSentenceIndex===current&&!!subs[current];
@@ -4376,24 +4234,16 @@ function toggleSelectedSentencePlayback(){
   }
 
   if(sameLockedSentence&&playSentenceMode){
-    if(sentencePausedAt===null&&isPlaying()){
-      sentencePausedAt=now();
+    if(isPlaying()){
       pause();
-      $("#sentenceStatus").textContent=`⏸ 第${current+1}句暂停于 ${fmt(sentencePausedAt)}`;
-      updatePlayCurrentButtonState();
+      $("#sentenceStatus").textContent=`⏸ 已暂停第${current+1}句 · 仍锁定本句`;
     }else{
       const sentence=subs[current];
-      const t=sentencePausedAt??now();
-      if(t<sentence.start-0.025||t>=sentence.end){
+      const t=now();
+      // 暂停位置仍在本句内时原位续播；异常越界时才回到句首。
+      if(t<sentence.start-0.025||t>=sentence.end-0.025){
         seekKeepingSentence(sentence.start,current);
-      }else if(Number(sentenceResumeReplay.value)>0){
-        const replaySeconds=Number(sentenceResumeReplay.value)/1000;
-        resumeSentenceAfterSeek(t,Math.max(sentence.start,t-replaySeconds),current);
-        return;
-      }else{
-        restoreSentencePausePoint();
       }
-      sentencePausedAt=null;
       suppressAutoUntil=Date.now()+300;
       play();
       $("#sentenceStatus").textContent=`▶️ 继续播放第${current+1}句 · 仍锁定本句`;
@@ -4500,36 +4350,31 @@ $("#next").onclick=function(){
   playSelectedSentence();
 };
 
-const lastPlaybackClick=new WeakMap();
-function isPlaybackDoubleClick(event,target){
-  if(!event?.currentTarget||event.detail===0)return false;
-  const button=event.currentTarget;
-  const time=performance.now();
-  const previous=lastPlaybackClick.get(button);
-  if(previous?.target===target&&time-previous.time<=400){
-    lastPlaybackClick.delete(button);
-    return true;
-  }
-  lastPlaybackClick.set(button,{target,time});
-  return false;
-}
-
-function handleSentencePlayClick(event){
+let lastSentenceButtonClick=0;
+let lastSentenceButtonCue=null;
+function handlePlayCurrent(allowDoubleClick){
   if(!playerReady||!subs[current])return;
   if($("#sentenceAutoMode").value==="cut"){
     if(cutState?.selected.size){
+      lastSentenceButtonCue=null;
       toggleSelectedCutPlayback();
       return;
     }
     enforceSingleSentenceMode();
   }
-  if(isPlaybackDoubleClick(event,subs[current])){
+  const mode=$("#sentenceAutoMode").value;
+  const time=performance.now();
+  const cue=subs[current];
+  const doubleClick=allowDoubleClick&&mode==="single"&&lastSentenceButtonCue===cue&&time-lastSentenceButtonClick<=400;
+  lastSentenceButtonClick=doubleClick?0:time;
+  lastSentenceButtonCue=allowDoubleClick&&mode==="single"&&!doubleClick?cue:null;
+  if(doubleClick){
     playSelectedSentence();
     return;
   }
   toggleSelectedSentencePlayback();
 }
-$("#playCurrent").onclick=handleSentencePlayClick;
+$("#playCurrent").onclick=()=>handlePlayCurrent(true);
 
 const cueEditUndoStack=[];
 function rememberCueEditUndo(){
@@ -4748,6 +4593,10 @@ function activateHardwareKeyboard(){
 function focusKeyboardBridge(force=false){
   if(force!==true && subtitleSelectionActive())return;
   if(!isAppleTouchDevice || !keyboardBridge || !keyboardBridgeEnabled || (force!==true && isRealEditor(document.activeElement)))return;
+  if(document.activeElement===keyboardBridge){
+    updateKeyboardBadge();
+    return;
+  }
   try{
     keyboardBridge.focus({preventScroll:true});
   }catch(_){
@@ -4836,6 +4685,7 @@ const cueShortcutLabels={
 };
 
 function normalizeShortcutCode(e){
+  if(e.key==="MediaPlayPause")return "MediaPlayPause";
   // 某些蓝牙小键盘只报告字母或旧式键码。
   const letter=e.key?.toLowerCase();
   const keyCode=e.keyCode||e.which||0;
@@ -4877,14 +4727,13 @@ function normalizeShortcutCode(e){
   return "";
 }
 
-// 长按字幕编辑快捷键时，拦截重复按键，避免重复编辑或输入字母。
-const heldCueShortcuts=new Set();
+// 已处理的快捷键在释放前拦截重复按键和浏览器默认行为。
+const heldShortcuts=new Set();
 function handleHardwareShortcut(e){
   const code=normalizeShortcutCode(e);
-  const cueShortcut=Object.prototype.hasOwnProperty.call(cueShortcutLabels,code);
-  if(cueShortcut&&e.repeat&&heldCueShortcuts.has(code)){
+  if(e.repeat&&heldShortcuts.has(code)){
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
     return;
   }
   if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -4897,19 +4746,19 @@ function handleHardwareShortcut(e){
 
   // 普通输入框内不触发快捷键；隐藏桥接输入框除外。
   if(!(isAppleTouchDevice && keyboardBridge && target===keyboardBridge) && isRealEditor(target))return;
-  if(e.repeat)return;
 
   const actions={
     Numpad0:()=>$("#playSegment").click(),
     ArrowLeft:()=>$("#prevSegment").click(),
     ArrowRight:()=>$("#nextSegment").click(),
-    Space:()=>$("#togglePlay").click(),
+    Space:()=>{if(!$("#togglePlay").disabled)togglePlayback(true);},
+    MediaPlayPause:()=>{if(!$("#togglePlay").disabled)togglePlayback(true);},
     Numpad1:()=>$("#rewind").click(),
     Numpad3:()=>$("#forward").click(),
     Numpad5:()=>adjustPlaybackSpeedStep(-1),
     Numpad6:()=>adjustPlaybackSpeedStep(1),
     Numpad7:()=>$("#prev").click(),
-    Numpad8:()=>$("#playCurrent").click(),
+    Numpad8:()=>{if(!$("#playCurrent").disabled)handlePlayCurrent(false);},
     Numpad9:()=>$("#next").click(),
     KeyQ:()=>$("#splitCurrentCue").click(),
     KeyW:()=>$("#mergeNextCue").click(),
@@ -4926,7 +4775,8 @@ function handleHardwareShortcut(e){
 
   e.preventDefault();
   e.stopImmediatePropagation();
-  if(cueShortcut)heldCueShortcuts.add(code);
+  if(e.repeat)return;
+  heldShortcuts.add(code);
   action();
   updateKeyboardBadge();
 
@@ -4938,8 +4788,12 @@ document.addEventListener("focusout",()=>setTimeout(updateKeyboardBadge,0));
 window.addEventListener("blur",()=>setTimeout(updateKeyboardBadge,0));
 window.addEventListener("focus",updateKeyboardBadge);
 window.addEventListener("keydown",handleHardwareShortcut,true);
-window.addEventListener("keyup",e=>heldCueShortcuts.delete(normalizeShortcutCode(e)),true);
-window.addEventListener("blur",()=>heldCueShortcuts.clear());
+window.addEventListener("keyup",e=>{
+  if(!heldShortcuts.delete(normalizeShortcutCode(e)))return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+},true);
+window.addEventListener("blur",()=>heldShortcuts.clear());
 
 
 function startMonitor(){
@@ -4956,7 +4810,6 @@ function startMonitor(){
     const elapsed=lastMonitorWallTime ? (wallNow-lastMonitorWallTime)/1000 : 0;
     lastMonitoredTime=t;
     lastMonitorWallTime=wallNow;
-    if(transportSeek)return;
     if(monitorSentenceCuts(t))return;
 
     // “播放本段”期间锁定当前段落字幕，到结束点先停止，不能提前跳到下一段。
@@ -4996,14 +4849,12 @@ function startMonitor(){
     // 分段播放不依赖字幕；没有导入字幕时也必须按结束点停止。
     if(!subs.length)return;
 
-    if(sentencePausedAt!==null||sentenceStartTimer)return;
-
     // 本句句尾硬保护：即使 Safari 的 pause 异步延迟，仍不允许跨句播放。
     if(singleSentenceBoundaryReached(t) && (isPlaying() || playSentenceMode))pause();
 
     if(playSentenceMode && !sentenceEndHandling && lockedSentenceIndex>=0 && subs[lockedSentenceIndex]){
       const sentence=subs[lockedSentenceIndex];
-      if(t>=sentence.end){
+      if(t>=sentence.end-0.025){
         sentenceEndHandling=true;
         sentenceHardStopIndex=lockedSentenceIndex;
         sentenceHardStopGeneration=sentencePlaybackGeneration;
@@ -5361,7 +5212,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-10 快退声音修复版";
+  $("#buildTime").textContent="12-09 速度修复";
 }
 updateBuildTime();
 renderAll();
@@ -5954,15 +5805,10 @@ function splitLearningPart(){
  status('已分割语块；中文暂保留原译文'+(aligned?'':'，音标待重新绑定')+'；可在字幕调整中撤销');
 }
 function learningPart(){return learningCue===subs[current]&&learningIndex>=0?learningCue?._learning?.chunks?.[learningIndex]:null;}
-function stopLearning(){
-  if(learningRun){learningRun=null;if(playerReady)pause();}
-  const b=$("#chunkPlay");
-  if(learningSelected?.size){if(b)b.textContent="播放";}
-  else updatePlayCurrentButtonState();
-}
+function stopLearning(){if(learningRun){learningRun=null;if(playerReady)pause();}const b=document.getElementById("chunkPlay");if(b)b.textContent="播放";}
 function deselectLearning(){stopLearning();learningSelected.clear();learningIndex=-1;renderLearning(true);}
 function resizeAnalysis(el){if(!el||!el.offsetWidth)return;const key=el.offsetWidth+'|'+el.value;if(el._sizeKey===key)return;el._sizeKey=key;const top=window.scrollY;el.style.height='0px';el.style.height=Math.max(100,el.scrollHeight+el.offsetHeight-el.clientHeight)+'px';if(window.scrollY!==top)window.scrollTo(window.scrollX,top);}
-function renderLearning(force=false){const cue=subs[current];if(!force&&learningCue===cue)return;const changed=learningCue!==cue;if(changed){stopLearning();learningSelected.clear();learningIndex=-1;learningCue=cue;}const data=cue?._learning||{};for(const k of ['gpt','doubao']){const el=document.getElementById(k+'Analysis');if(el&&(changed||document.activeElement!==el)&& (changed||el.dataset.savedValue!==(data[k]||''))){el.value=data[k]||'';el.dataset.savedValue=el.value;}resizeAnalysis(el);}const list=document.getElementById('chunkList');if(!list)return;updatePlayCurrentButtonState();list.replaceChildren();(data.chunks||[]).forEach((p,i)=>{const b=document.createElement('button');b.className='secondary'+(learningSelected.has(i)?' active':'');b.setAttribute('aria-pressed',String(learningSelected.has(i)));renderWordChunk(b,p,i);b.onclick=()=>{cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;if(learningSelected.delete(i)){learningIndex=Array.from(learningSelected).slice(-1)[0]??-1;}else{learningSelected.add(i);learningIndex=i;}renderSentenceCuts();renderLearning(true);syncTimeEditor(true);playLearning();};list.append(b);});}
+function renderLearning(force=false){const cue=subs[current];if(!force&&learningCue===cue)return;const changed=learningCue!==cue;if(changed){stopLearning();learningSelected.clear();learningIndex=-1;learningCue=cue;}const data=cue?._learning||{};for(const k of ['gpt','doubao']){const el=document.getElementById(k+'Analysis');if(el&&(changed||document.activeElement!==el)&& (changed||el.dataset.savedValue!==(data[k]||''))){el.value=data[k]||'';el.dataset.savedValue=el.value;}resizeAnalysis(el);}const list=document.getElementById('chunkList');if(!list)return;list.replaceChildren();(data.chunks||[]).forEach((p,i)=>{const b=document.createElement('button');b.className='secondary'+(learningSelected.has(i)?' active':'');b.setAttribute('aria-pressed',String(learningSelected.has(i)));renderWordChunk(b,p,i);b.onclick=()=>{cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;if(learningSelected.delete(i)){learningIndex=Array.from(learningSelected).slice(-1)[0]??-1;}else{learningSelected.add(i);learningIndex=i;}renderSentenceCuts();renderLearning(true);syncTimeEditor(true);playLearning();};list.append(b);});}
 
 function wordUnits(p){const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');const w=p.words;if(Array.isArray(w)&&w.length&&norm(w.map(v=>v.en).join(' '))===norm(p.en))return w;return [{en:p.en,zh:p.zh}];}
 function renderWordChunk(b,p,i){b.dataset.chunkIndex=i;const add=(cls,t)=>{const e=document.createElement('div');e.className=cls;e.textContent=t;b.append(e);return e;};const units=wordUnits(p);for(const lang of ['en','zh']){if(lang==='zh'&&p.ipa)add('chunk-ipa',p.ipa);const line=add('word-line word-'+lang,'');if(lang==='en')line.append(document.createTextNode((i+1)+'. '));units.forEach((w,j)=>{const el=document.createElement('span');el.className='word-unit';el.dataset.wordIndex=j;el.textContent=w[lang];line.append(el);});}if(units.length>1)add('chunk-zh',p.zh);add('chunk-time',fmt(p.start)+' — '+fmt(p.end));}
@@ -5972,47 +5818,14 @@ setInterval(updateWordHighlight,60);
 
 function startLearningPart(keep=false){const r=learningRun;if(!r)return;applyChunkSpeed();r.deadline=Date.now()+2000;if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);}
 function playLearning(){cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={cue:learningCue,parts,position:0,completed:0,repeats:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
-function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.pausedAt!==undefined)return true;if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&t<p.end-.02){r.deadline=0;if(!isPlaying())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02)return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
+function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&t<p.end-.02){r.deadline=0;if(!isPlaying())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02)return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
 function learningEnglish(cue){return cue.text.split('\n').filter(x=>/[a-z]/i.test(x)&&!/[\u3400-\u9fff]/.test(x)).join(' ').trim()||cue.text;}
 function learningPrompt(cue){return '请用中文分析以下英文：'+learningEnglish(cue)+'\n上一句（仅供参考）：'+(subs[current-1]?.text||'无')+'\n下一句（仅供参考）：'+(subs[current+1]?.text||'无')+'\n只输出两项：\n一、中文意思：整句自然中文翻译。\n二、语块绑定数据：按自然语流划分，不要逐词拆分。每个语块提供美式IPA音标和中文意思。第四栏按英文原序逐词对应翻译，固定搭配可合为一项，虚词说明语法作用，不遗漏英文。相邻字幕仅供理解语境，严禁将上一句或下一句纳入翻译或语块，只分析冒号后当前英文。必须使用独立的纯文本代码框（```text），第一行必须是[CHUNKS]，最后一行必须是[/CHUNKS]，不得省略。每行一个语块，用英文竖线 | 分隔四栏。英文按原句顺序完整覆盖，保留大小写和标点，不得改写。不加序号、表头或额外解释。严格按以下格式输出：\n```text\n[CHUNKS]\n英文语块 | /美式IPA音标/ | 中文意思 | 英文词=语境中文; 英文词=语境中文\n[/CHUNKS]\n```';}
 function parseLearning(text,cue){const m=text.match(/(?:\[\s*)?CHUNKS(?:\s*\])?\s*([\s\S]*?)(?:\[\s*)?\/CHUNKS(?:\s*\])?/i);const body=(m?m[1]:text.split(/\r?\n/).filter(line=>{const f=line.trim().split(/[|｜\t]/);return f.length>=2&&/[a-z]/i.test(f[0])&&!/[\u3400-\u9fff]/.test(f[0])&&/[\u3400-\u9fff]/.test(f[f.length-1]);}).join('\n')).trim();const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');let chunks=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>{const [en,...fields]=x.split(/[|｜\t]/);const ipa=fields.length>=2?fields.shift().trim():'';const zh=(fields.shift()||'').trim();return {en:en.trim(),ipa,zh,words:fields.join('|').split(/[;；]/).map(v=>{const j=v.indexOf('=');return j<0?null:{en:v.slice(0,j).trim(),zh:v.slice(j+1).trim()};}).filter(v=>v&&v.en&&v.zh)};});const valid=xs=>xs.length&&xs.every(x=>x.en&&x.zh)&&norm(xs.map(x=>x.en).join(' '))===norm(learningEnglish(cue));if(!valid(chunks)){const fields=body.split(/[|｜\t]/);const flat=[];let en=fields[0]?.trim()||'';for(let i=1;i+1<fields.length;i+=2){const ipa=fields[i].trim();let zh=fields[i+1].trim(),next='';if(!/^\/[^/]+\/$/.test(ipa))break;if(i+2<fields.length){const match=zh.match(/^(.*[\u3400-\u9fff][^a-zA-Z]*?)\s*([a-zA-Z][a-zA-Z0-9\s'’.,!?;:\-]*)$/s);if(!match)break;zh=match[1].trim();next=match[2].trim();}flat.push({en,ipa,zh});en=next;}if(valid(flat))chunks=flat;}if(!valid(chunks)){chunks=[];const fields=body.split(/[|｜\t]/);if(fields.length<2)return null;let en=fields[0].trim();for(let i=1;i<fields.length;i++){let zh=fields[i].trim(),next='';if(i<fields.length-1){const match=zh.match(/^(.*[\u3400-\u9fff][^a-zA-Z]*?)\s*([a-zA-Z][a-zA-Z0-9\s'’.,!?;:\-]*)$/s);if(!match)return null;zh=match[1].trim();next=match[2].trim();}chunks.push({en,zh});en=next;}}if(!valid(chunks))return null;const old=cue._learning?.chunks||[],total=chunks.reduce((n,x)=>n+x.en.split(/\s+/).length,0);let t=cue.start;return chunks.map((x,i)=>{const start=t;t=i===chunks.length-1?cue.end:t+(cue.end-cue.start)*x.en.split(/\s+/).length/total;const prev=old.find(y=>y.en===x.en);return {...x,learning:true,start:prev?.start??start,end:prev?.end??t};});}
 for(const k of ['gpt','doubao']){const el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');document.getElementById(k+'Jump').onclick=()=>{const cue=subs[current];if(!cue){status.textContent='请先选择字幕';return;}const prompt=learningPrompt(cue);navigator.clipboard?.writeText(prompt).catch(()=>{});window.open(k==='gpt'?'https://chatgpt.com/?q='+encodeURIComponent(prompt):'https://www.doubao.com/','_blank','noopener');status.textContent='复制 AI 回答后返回粘贴；豆包需先粘贴分析指令。';};document.querySelectorAll('[data-analysis="'+k+'"]').forEach(b=>b.onclick=async()=>{const cue=subs[current];if(!cue)return;const a=b.dataset.action;if(a==='paste'){try{const t=await navigator.clipboard.readText();if(subs[current]===cue){el.value=t;el.dispatchEvent(new Event('input'));}}catch{el.focus();status.textContent='请长按编辑框手动粘贴';}return;}if(a==='undo'){const prev=learningUndo.get(cue);if(prev){cue._learning=prev;for(const key of ["gpt","doubao"])delete document.getElementById(key+"Analysis").dataset.savedValue;learningUndo.delete(cue);el.blur();deselectLearning();syncTimeEditor(true);scheduleSubtitleSave();}return;}learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=a==='clear'?'':el.value;if(a==='save'){const chunks=parseLearning(el.value,cue);if(chunks){cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;status.textContent='已保存并提取 '+chunks.length+' 个语块（初始时间为估算）';}else status.textContent='分析已保存；未找到有效 CHUNKS 数据，保留原语块。';}else {cue._learning.chunks=[];learningSelected.clear();learningIndex=-1;learningEditHistory.delete(cue);document.getElementById('chunkStatus').textContent='';status.textContent='已清空分析及当前句语块';}stopLearning();scheduleSubtitleSave();el.blur();delete el.dataset.savedValue;renderLearning(true);syncTimeEditor(true);});}
 for(const k of ['gpt','doubao'])document.getElementById(k+'ChunkStart').onclick=()=>{const cue=subs[current],el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');if(!cue){status.textContent='请先选择字幕';return;}const chunks=parseLearning(el.value,cue);learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=el.value;el.dataset.savedValue=el.value;if(!chunks){status.textContent='未识别有效语块或英文与原句不一致，已保存分析并保留原语块';scheduleSubtitleSave();return;}stopLearning();cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;renderLearning(true);syncTimeEditor(true);scheduleSubtitleSave();status.textContent='已绑定 '+chunks.length+' 个语块（初始时间为估算，可微调）';};
 function navigateLearning(dir){const parts=subs[current]?._learning?.chunks||[];if(!parts.length||!learningSelected.size){document.getElementById(dir<0?'prev':'next').click();return;}const i=Math.max(0,Math.min(parts.length-1,learningIndex+dir));learningSelected.clear();learningSelected.add(i);learningIndex=i;renderLearning(true);syncTimeEditor(true);playLearning();}
-function toggleLearning(event){
-  if(transportSeek){cancelTransportSeek();updatePlayCurrentButtonState();return;}
-  if(!learningSelected.size){
-    handleSentencePlayClick(event);
-    return;
-  }
-  const run=learningRun;
-  const part=run?.parts[run.position]??learningPart();
-  const restart=isPlaybackDoubleClick(event,part);
-  if(!run){
-    playLearning();
-    return;
-  }
-  const button=$("#chunkPlay");
-  if(restart){
-    delete run.pausedAt;
-    run.resumeAt=0;
-    startLearningPart();
-    button.textContent="暂停";
-    return;
-  }
-  if(run.pausedAt===undefined){
-    run.pausedAt=Date.now();
-    pause();
-    button.textContent="继续播放";
-    return;
-  }
-  const pausedDuration=Date.now()-run.pausedAt;
-  delete run.pausedAt;
-  if(run.resumeAt)run.resumeAt+=pausedDuration;
-  else if(run.deadline)run.deadline+=pausedDuration;
-  else play();
-  button.textContent="暂停";
-}
+function toggleLearning(){if(!learningSelected.size){document.getElementById('playCurrent').click();return;}if(learningRun){stopLearning();document.getElementById('chunkPlay').textContent='播放';}else playLearning();}
 for(const [id,field,dir] of [['chunkStartPlus','start',1],['chunkStartMinus','start',-1],['chunkEndPlus','end',1],['chunkEndMinus','end',-1]])document.getElementById(id).onclick=()=>{if(!learningPart()){cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;renderSentenceCuts();}adjustCurrentCueBoundary(field,dir);};
 function seekLearningStep(dir){
   if(!playerReady)return;
@@ -6020,14 +5833,14 @@ function seekLearningStep(dir){
   const r=learningRun;
   const p=r?r.parts[r.position]:learningPart();
   if(!p || !Number.isFinite(p.start) || !Number.isFinite(p.end)){seekByStep(delta);return;}
-  const target=Math.max(p.start,Math.min(Math.max(p.start,p.end-.05),transportBaseTime()+delta));
-  if(r){r.resumeAt=0;r.deadline=(r.pausedAt??Date.now())+2000;}
-  transportStepSeek(target,current);
+  const target=Math.max(p.start,Math.min(Math.max(p.start,p.end-.05),now()+delta));
+  if(r){r.resumeAt=0;r.deadline=Date.now()+2000;}
+  seekKeepingSentence(target,current);
 }
 $('#chunkRewind').onclick=()=>seekLearningStep(-1);
 $('#chunkForward').onclick=()=>seekLearningStep(1);
 document.getElementById('chunkPrev').onclick=()=>navigateLearning(-1);document.getElementById('chunkNext').onclick=()=>navigateLearning(1);document.getElementById('chunkPlay').onclick=toggleLearning;
-for(const [id,fn] of [['prev',()=>navigateLearning(-1)],['next',()=>navigateLearning(1)],['playCurrent',toggleLearning],['cueTogglePlay',toggleLearning]]){const el=document.getElementById(id);el.addEventListener('click',e=>{if(learningPart()){e.stopImmediatePropagation();fn(e);}},true);}
+for(const [id,fn] of [['prev',()=>navigateLearning(-1)],['next',()=>navigateLearning(1)],['playCurrent',toggleLearning],['cueTogglePlay',toggleLearning]]){const el=document.getElementById(id);el.addEventListener('click',e=>{if(learningPart()){e.stopImmediatePropagation();fn();}},true);}
 
 for(const el of document.querySelectorAll('.analysis-box')){el.addEventListener('focus',()=>{const cue=subs[current];if(cue)learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));});el.addEventListener('input',()=>{const cue=subs[current];if(cue){if(!learningUndo.has(cue))learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[el.id==='gptAnalysis'?'gpt':'doubao']=el.value;el.dataset.savedValue=el.value;scheduleSubtitleSave();}resizeAnalysis(el);});if(typeof ResizeObserver!=='undefined'){let width=-1;new ResizeObserver(()=>{if(el.offsetWidth!==width){width=el.offsetWidth;resizeAnalysis(el);}}).observe(el);}}
 window.addEventListener('resize',()=>document.querySelectorAll('.analysis-box').forEach(resizeAnalysis));
