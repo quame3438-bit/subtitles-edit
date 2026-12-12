@@ -225,7 +225,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-11 蓝牙键盘与续播补听版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-12 屏幕按钮续播回退修复版</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -2374,7 +2374,6 @@ function ensureNativePlayer(){
     }
   });
   video.addEventListener("pause",()=>{
-    if(player===nativePlayerAdapter)restoreSentencePausePoint();
     savePlaybackPosition(true);
     $("#togglePlay").textContent="▶️ 播放";
     updatePlayCurrentButtonState();
@@ -2485,7 +2484,7 @@ function createOrLoadVideo(id){
           setPlayerEnabled(true);
         }
         if(e.data===YT.PlayerState.PLAYING||e.data===YT.PlayerState.CUED)restorePlaybackPosition();
-        if(e.data===YT.PlayerState.PAUSED)restoreSentencePausePoint();
+        // Keep the pause timestamp without issuing an additional seek.
         if(e.data===YT.PlayerState.PAUSED||e.data===YT.PlayerState.ENDED)savePlaybackPosition(true);
         $("#togglePlay").textContent =
           e.data===YT.PlayerState.PLAYING ? "⏸ 暂停" : "▶️ 播放";
@@ -2815,17 +2814,18 @@ $("#rewind").onclick=function(){
 $("#forward").onclick=function(){
   seekByStep(Number($("#forwardStep").value)||1);
 };
+let freePlaybackPause=null;
 function handleMainPlayClick(event, fromKeyboard=false){
   const mode=$("#sentenceAutoMode").value;
   if(typeof learningPart==="function"&&learningPart()){
-    toggleLearning(event);
+    toggleLearning(event,fromKeyboard);
     return;
   }
   if(mode==="cut"&&cutState?.selected.size){
-    toggleSelectedCutPlayback();
+    toggleSelectedCutPlayback(fromKeyboard);
     return;
   }
-  if(subs[current]&&mode!=="continuous"){
+  if(subs[current]&&(mode!=="continuous"||playSentenceMode||sentenceStartTimer||sentenceAutoTimer)){
     if(!$("#playCurrent").disabled)handleSentencePlayClick(event,fromKeyboard);
     return;
   }
@@ -2838,9 +2838,13 @@ function handleMainPlayClick(event, fromKeyboard=false){
   syncSubtitleToVideoTime(currentTime);
   suppressAutoUntil=Date.now()+300;
   if(wasPlaying){
+    freePlaybackPause={source:currentSourceKey,time:currentTime};
     pause();
   }else{
-    play();
+    const wasPaused=freePlaybackPause?.source===currentSourceKey&&Math.abs(currentTime-freePlaybackPause.time)<0.25;
+    freePlaybackPause=null;
+    if(wasPaused)resumeMediaWithReplay(currentTime,0,null,$("#sentenceStatus"),fromKeyboard);
+    else play();
     const runId=segmentPlaybackRunId;
     setTimeout(()=>{
       if(runId!==segmentPlaybackRunId||segmentPlayMode||segmentCaptionLocked)return;
@@ -4268,45 +4272,30 @@ function playSelectedSentence(resetRunCount=true){
   },currentSourceType==="youtube"?250:40);
 }
 
-function resumeSentenceAfterSeek(pausedAt,target,index){
-  const cue=subs[index];
-  const youtube=currentSourceType==="youtube";
-  const media=$("#nativePlayer");
-  const oldTime=now();
-  const generation=sentencePlaybackGeneration;
-  const deadline=Date.now()+1800;
-  seekKeepingSentence(target,index);
-  const seekWindow=deadline+200;
-  programmaticSeekUntil=seekWindow;
-  $("#sentenceStatus").textContent=`正在定位补听起点 ${fmt(target)}`;
-  const waitForPosition=()=>{
-    if(generation!==sentencePlaybackGeneration)return;
-    sentenceStartTimer=null;
-    if(!playerReady||subs[current]!==cue||lockedSentenceIndex!==index||
-       programmaticSeekUntil!==seekWindow)return;
-    const actual=now();
-    const atTarget=Math.abs(actual-target)<0.0005;
-    const movedBack=actual>=cue.start&&actual<oldTime-0.0005;
-    const ready=youtube?(atTarget||(movedBack&&actual<target))
-      :!media.seeking&&(atTarget||movedBack);
-    if(!ready){
-      if(Date.now()<deadline){
-        sentenceStartTimer=setTimeout(waitForPosition,25);
-      }else{
-        sentencePausedAt=pausedAt;
-        $("#sentenceStatus").textContent=`未能定位到 ${fmt(target)}，仍暂停，可再点继续本句`;
-        updatePlayCurrentButtonState();
-      }
-      return;
+function configuredResumeTarget(pausedAt,minTime=0,fromKeyboard=false){
+  const ms=fromKeyboard?0:Math.max(0,Number(sentenceResumeReplay.value)||0);
+  return Math.max(minTime,pausedAt-ms/1000);
+}
+function resumeMediaWithReplay(pausedAt,minTime,index,status,fromKeyboard=false){
+  const target=configuredResumeTarget(pausedAt,minTime,fromKeyboard);
+  const ms=Math.round((pausedAt-target)*1000);
+  // Clear the old pause marker BEFORE seeking so pause/play events cannot restore it.
+  sentencePausedAt=null;
+  if(target<pausedAt){
+    if(Number.isInteger(index))seekKeepingSentence(target,index);
+    else{
+      programmaticSeekUntil=Date.now()+900;
+      player.seekTo(target,true);
     }
-    sentencePausedAt=null;
     suppressAutoUntil=Date.now()+300;
-    $("#sentenceStatus").textContent=
-      `▶️ 继续第${index+1}句 · 本次回退 ${Math.round((pausedAt-actual)*1000)} 毫秒 · 起点 ${fmt(actual)}`;
-    play();
-    setTimeout(updatePlayCurrentButtonState,60);
-  };
-  sentenceStartTimer=setTimeout(waitForPosition,25);
+    if(status)status.textContent=`▶️ 继续播放 · 回退目标 ${ms} 毫秒 · 起点 ${fmt(target)}`;
+  }
+  // Run play inside the tap handler; native media waits for the seek itself.
+  play();
+  setTimeout(updatePlayCurrentButtonState,60);
+}
+function resumeSentenceAfterSeek(pausedAt,index){
+  resumeMediaWithReplay(pausedAt,subs[index].start,index,$("#sentenceStatus"));
 }
 
 function toggleSelectedSentencePlayback(fromKeyboard=false){
@@ -4349,8 +4338,7 @@ function toggleSelectedSentencePlayback(fromKeyboard=false){
       if(t<sentence.start-0.025||t>=sentence.end){
         seekKeepingSentence(sentence.start,current);
       }else if(!fromKeyboard&&Number(sentenceResumeReplay.value)>0){
-        const replaySeconds=Number(sentenceResumeReplay.value)/1000;
-        resumeSentenceAfterSeek(t,Math.max(sentence.start,t-replaySeconds),current);
+        resumeSentenceAfterSeek(t,current);
         return;
       }else if(!fromKeyboard){
         restoreSentencePausePoint();
@@ -4478,9 +4466,13 @@ function isPlaybackDoubleClick(event,target){
 
 function handleSentencePlayClick(event, fromKeyboard=false){
   if(!playerReady||!subs[current])return;
+  if(typeof learningPart==="function"&&learningPart()&&learningSelected.size){
+    toggleLearning(event,fromKeyboard);
+    return;
+  }
   if($("#sentenceAutoMode").value==="cut"){
     if(cutState?.selected.size){
-      toggleSelectedCutPlayback();
+      toggleSelectedCutPlayback(fromKeyboard);
       return;
     }
     enforceSingleSentenceMode();
@@ -5331,7 +5323,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-11 蓝牙键盘与续播补听版";
+  $("#buildTime").textContent="12-12 屏幕按钮续播回退修复版";
 }
 updateBuildTime();
 renderAll();
@@ -5754,7 +5746,7 @@ function requestSelectedCutPlayback(){
   }
   playSentenceCuts();
 }
-function toggleSelectedCutPlayback(){
+function toggleSelectedCutPlayback(fromKeyboard=false){
   const run=cutState.run;
   if(!run || run.key!==sentenceCutKey()){
     requestSelectedCutPlayback();
@@ -5764,8 +5756,11 @@ function toggleSelectedCutPlayback(){
     run.paused=false;
     if(run.resumeAt)run.resumeAt=Date.now()+run.remainingWait;
     else if(run.seekDeadline)startSentenceCutPart();
-    else play();
-    $("#sentenceCutStatus").textContent="继续播放选中小段";
+    else{
+      const [start]=run.parts[run.position];
+      $("#sentenceCutStatus").textContent="继续播放选中小段";
+      resumeMediaWithReplay(now(),start,current,$("#sentenceCutStatus"),fromKeyboard);
+    }
   }else{
     run.paused=true;
     if(run.resumeAt)run.remainingWait=Math.max(0,run.resumeAt-Date.now());
@@ -5949,9 +5944,9 @@ function parseLearning(text,cue){const m=text.match(/(?:\[\s*)?CHUNKS(?:\s*\])?\
 for(const k of ['gpt','doubao']){const el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');document.getElementById(k+'Jump').onclick=()=>{const cue=subs[current];if(!cue){status.textContent='请先选择字幕';return;}const prompt=learningPrompt(cue);navigator.clipboard?.writeText(prompt).catch(()=>{});window.open(k==='gpt'?'https://chatgpt.com/?q='+encodeURIComponent(prompt):'https://www.doubao.com/','_blank','noopener');status.textContent='复制 AI 回答后返回粘贴；豆包需先粘贴分析指令。';};document.querySelectorAll('[data-analysis="'+k+'"]').forEach(b=>b.onclick=async()=>{const cue=subs[current];if(!cue)return;const a=b.dataset.action;if(a==='paste'){try{const t=await navigator.clipboard.readText();if(subs[current]===cue){el.value=t;el.dispatchEvent(new Event('input'));}}catch{el.focus();status.textContent='请长按编辑框手动粘贴';}return;}if(a==='undo'){const prev=learningUndo.get(cue);if(prev){cue._learning=prev;for(const key of ["gpt","doubao"])delete document.getElementById(key+"Analysis").dataset.savedValue;learningUndo.delete(cue);el.blur();deselectLearning();syncTimeEditor(true);scheduleSubtitleSave();}return;}learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=a==='clear'?'':el.value;if(a==='save'){const chunks=parseLearning(el.value,cue);if(chunks){cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;status.textContent='已保存并提取 '+chunks.length+' 个语块（初始时间为估算）';}else status.textContent='分析已保存；未找到有效 CHUNKS 数据，保留原语块。';}else {cue._learning.chunks=[];learningSelected.clear();learningIndex=-1;learningEditHistory.delete(cue);document.getElementById('chunkStatus').textContent='';status.textContent='已清空分析及当前句语块';}stopLearning();scheduleSubtitleSave();el.blur();delete el.dataset.savedValue;renderLearning(true);syncTimeEditor(true);});}
 for(const k of ['gpt','doubao'])document.getElementById(k+'ChunkStart').onclick=()=>{const cue=subs[current],el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');if(!cue){status.textContent='请先选择字幕';return;}const chunks=parseLearning(el.value,cue);learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=el.value;el.dataset.savedValue=el.value;if(!chunks){status.textContent='未识别有效语块或英文与原句不一致，已保存分析并保留原语块';scheduleSubtitleSave();return;}stopLearning();cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;renderLearning(true);syncTimeEditor(true);scheduleSubtitleSave();status.textContent='已绑定 '+chunks.length+' 个语块（初始时间为估算，可微调）';};
 function navigateLearning(dir){const parts=subs[current]?._learning?.chunks||[];if(!parts.length||!learningSelected.size){document.getElementById(dir<0?'prev':'next').click();return;}const i=Math.max(0,Math.min(parts.length-1,learningIndex+dir));learningSelected.clear();learningSelected.add(i);learningIndex=i;renderLearning(true);syncTimeEditor(true);playLearning();}
-function toggleLearning(event){
+function toggleLearning(event,fromKeyboard=false){
   if(!learningSelected.size){
-    handleSentencePlayClick(event);
+    handleSentencePlayClick(event,fromKeyboard);
     return;
   }
   const run=learningRun;
@@ -5979,7 +5974,7 @@ function toggleLearning(event){
   delete run.pausedAt;
   if(run.resumeAt)run.resumeAt+=pausedDuration;
   else if(run.deadline)run.deadline+=pausedDuration;
-  else play();
+  else resumeMediaWithReplay(now(),part.start,current,$("#chunkStatus"),fromKeyboard);
   button.textContent="暂停";
 }
 for(const [id,field,dir] of [['chunkStartPlus','start',1],['chunkStartMinus','start',-1],['chunkEndPlus','end',1],['chunkEndMinus','end',-1]])document.getElementById(id).onclick=()=>{if(!learningPart()){cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;renderSentenceCuts();}adjustCurrentCueBoundary(field,dir);};
