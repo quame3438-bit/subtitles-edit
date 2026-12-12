@@ -570,13 +570,9 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 
 <div class="card">
   <b>精准定位</b>
-  <div style="display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;margin-top:10px;align-items:center">
-    <button class="secondary needsPlayer" id="preciseBack">退</button>
-    <input id="preciseTime" type="text" placeholder="时:分:秒，例如 01:02:30" aria-label="定位时间，时分秒" style="text-align:center;min-width:0">
-    <button class="secondary needsPlayer" id="preciseForward">进</button>
-  </div>
-  <label style="display:block;margin-top:10px">退进时间<select id="preciseStep"></select></label>
-  <div id="preciseStatus" class="status" role="status"></div>
+  <div id="preciseStatus" style="text-align:center;margin-top:12px;font-weight:600;font-variant-numeric:tabular-nums" aria-live="polite">未导入字幕</div>
+  <input id="preciseTime" type="range" min="1" max="1" step="1" value="1" disabled aria-label="拖动定位字幕句子" style="display:block;width:100%;height:30px;margin:6px 0;accent-color:#1677ff;touch-action:pan-y">
+  <div class="small" style="display:flex;justify-content:space-between"><span>第1句</span><span id="preciseLast">第0句</span></div>
 </div>
 <div class="card">
   <b>已保存的学习视频</b>
@@ -3744,6 +3740,7 @@ if(document.fonts?.ready)document.fonts.ready.then(scheduleSubtitleFit);
 scheduleSubtitleFit();
 
 function updateTop(){
+  refreshPreciseTime();
   if(typeof renderLearning==="function")renderLearning();
   if(cutState && cutState.key!==sentenceCutKey())renderSentenceCuts();
   else syncTimeEditor();
@@ -4124,33 +4121,44 @@ function seekKeepingSentence(time,index){
 }
 
 function refreshPreciseTime(){
-  const input=$("#preciseTime");
-  if(playerReady && document.activeElement!==input)input.value=fmt(now()).replace(",",".");
+  const slider=$("#preciseTime");
+  if(!slider)return;
+  const total=subs.length;
+  slider.max=String(Math.max(1,total));
+  slider.disabled=total<=1;
+  $("#preciseLast").textContent="第"+total+"句";
+  if(slider.dataset.dragging==="1"&&total>1)return;
+  const number=total?Math.max(1,Math.min(total,current+1)):1;
+  slider.value=String(number);
+  $("#preciseStatus").textContent=total?"第"+number+"句 / 共"+total+"句":"未导入字幕";
 }
-function preciseSeekTo(target){
-  const status=$("#preciseStatus");
-  if(!playerReady||!player){status.textContent="请先加载视频或音频";return;}
-  if(!Number.isFinite(target)||target<0){status.textContent="请输入有效时间，例如 01:02:30";return;}
-  const duration=currentSourceType==="youtube"?Number(player.getDuration?.()):Number($("#nativePlayer").duration);
-  target=Math.max(0,Number.isFinite(duration)&&duration>0?Math.min(target,duration):target);
-  syncCaptionsAfterUserSeek(target);
-  seek(target);
-  if(isPlaying())guardNativeSingleSentence(target);
-  lastMonitoredTime=target;lastMonitorWallTime=Date.now();
-  $("#preciseTime").value=fmt(target).replace(",",".");
-  status.textContent="已定位到 "+$("#preciseTime").value;
-}
-for(const seconds of [...Array.from({length:10},(_,i)=>i+1),60,300,600]){
-  const option=document.createElement("option");option.value=seconds;
-  option.textContent=seconds<60?seconds+"秒":seconds/60+"分钟";
-  option.selected=seconds===5;$("#preciseStep").appendChild(option);
-}
-$("#preciseTime").addEventListener("change",()=>preciseSeekTo(parseNewCueTime($("#preciseTime").value)));
-$("#preciseTime").addEventListener("keydown",e=>{
-  if(e.key==="Enter"){e.preventDefault();$("#preciseTime").blur();}
+$("#preciseTime").addEventListener("pointerdown",e=>{
+  e.currentTarget.dataset.dragging="1";
 });
-$("#preciseBack").onclick=()=>preciseSeekTo(Math.max(0,now()-Number($("#preciseStep").value)));
-$("#preciseForward").onclick=()=>preciseSeekTo(now()+Number($("#preciseStep").value));
+$("#preciseTime").addEventListener("input",e=>{
+  const slider=e.currentTarget;
+  slider.dataset.dragging="1";
+  $("#preciseStatus").textContent="第"+slider.value+"句 / 共"+subs.length+"句";
+});
+$("#preciseTime").addEventListener("change",e=>{
+  const slider=e.currentTarget;
+  const i=Number(slider.value)-1;
+  delete slider.dataset.dragging;
+  if(subs[i]&&i!==current)window.locate(i);
+  refreshPreciseTime();
+});
+function finishPreciseDrag(){
+  const slider=$("#preciseTime");
+  // Let the native range change event commit the selected sentence first.
+  setTimeout(()=>{
+    if(slider.dataset.dragging==="1"){
+      delete slider.dataset.dragging;
+      refreshPreciseTime();
+    }
+  },0);
+}
+window.addEventListener("pointerup",finishPreciseDrag);
+window.addEventListener("pointercancel",finishPreciseDrag);
 
 function parseNewCueTime(value){
   const text=String(value).trim().replace(",",".");
