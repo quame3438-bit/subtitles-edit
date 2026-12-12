@@ -225,7 +225,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-12 屏幕按钮续播回退修复版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-12 续播回退100～1000毫秒版</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -1096,7 +1096,7 @@ $("#sentenceAutoInterval").value=Array.from($("#sentenceAutoInterval").options,o
   ? savedSentenceAutoInterval
   : "0";
 const sentenceResumeReplay=$("#sentenceResumeReplay");
-for(let milliseconds=1;milliseconds<=100;milliseconds++){
+for(let milliseconds=100;milliseconds<=1000;milliseconds+=100){
   const option=new Option(`${milliseconds} 毫秒`,String(milliseconds));
   sentenceResumeReplay.add(option);
 }
@@ -5323,7 +5323,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-12 屏幕按钮续播回退修复版";
+  $("#buildTime").textContent="12-12 续播回退100～1000毫秒版";
 }
 updateBuildTime();
 renderAll();
