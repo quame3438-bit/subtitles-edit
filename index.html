@@ -230,7 +230,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 <body>
 <div class="wrap">
 <h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-14 学习卡片左右滑动版</span></h1>
-<div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
+<div class="version">模块顺序可调整 · 自动保存 · 卡片导入修复 2</div>
 
 <div class="card">
   <b>视频与字幕绑定</b>
@@ -279,11 +279,12 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
   <div class="backup-four" style="margin-top:3px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px">
     <label class="filebtn">导入字幕<input id="srtFile" type="file" accept="*/*"></label>
     <button class="secondary" id="exportSubtitleBelow">导出字幕</button>
-    <button class="secondary" id="importCardsZip" type="button">导入卡片</button>
+    <label class="filebtn secondary" id="importCardsZip" style="position:relative;overflow:hidden">导入卡片<input id="cardsZipFile" aria-label="导入卡片 ZIP 文件" type="file" style="display:block!important;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:5;margin:0;padding:0;font-size:16px"></label>
     <button class="secondary" id="exportCardsZip" type="button">导出卡片</button>
     <button class="secondary" id="addSub" hidden>＋ 添加一条</button>
   </div>
   <div id="subStatus" class="status">尚未导入字幕</div>
+  <div id="cardImportStatus" class="status" role="status" aria-live="polite" hidden></div>
 </div>
 <div class="card">
   <div class="ytbox"><div id="player"></div><video id="nativePlayer" controls playsinline preload="metadata"></video></div>
@@ -4764,6 +4765,7 @@ if(isAppleTouchDevice){
     if(!target?.closest)return;
     const label=target.closest('label');
     const control=label?.control || target;
+    if(control.closest?.('#deck button[data-card-picker]'))return;
     if(isRealEditor(control) || control.closest?.('iframe,video,input[type="file"],input[type="range"],select,textarea,[contenteditable]'))return;
     const restore=()=>{
       if(isRealEditor(document.activeElement))return;
@@ -6133,7 +6135,7 @@ window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry
 <dialog id="deck"></dialog>
 <script>
 (()=>{
-const d=document.querySelector('#deck'),el=(t,s='',p=d)=>{let n=document.createElement(t);n.textContent=s;p.append(n);return n},safe=f=>async()=>{try{await f()}catch(e){alert('操作未完成：'+e.message)}},bar=(...pairs)=>{let r=el('div');r.className='bar';for(let [s,f] of pairs){let b=el('button',s,r);b.type='button';b.onclick=safe(f)}return r},key=()=>Date.now()+'-'+Math.random(),fields=['word','sound','roots','example'],head=['序号','单词','谐音','词根解释','原文例句'];
+const d=document.querySelector('#deck'),el=(t,s='',p=d)=>{let n=document.createElement(t);n.textContent=s;p.append(n);return n},safe=f=>async()=>{try{await f()}catch(e){alert('操作未完成：'+e.message)}},bar=(...pairs)=>{let r=el('div');r.className='bar';for(let [s,f] of pairs){let b=el('button',s,r);b.type='button';b.onclick=safe(f);if(s==='导入 Excel'||s==='恢复 ZIP')b.dataset.cardPicker='true'}return r},key=()=>Date.now()+'-'+Math.random(),fields=['word','sound','roots','example'],head=['序号','单词','谐音','词根解释','原文例句'];
 let db,all=[],turn,queue=[],pos=0,back=false,dirty=false,pasteImage;
 function clear(){d.onscroll=null;d.classList.remove("studyList");d.replaceChildren();d.scrollTop=0;turn=pasteImage=null;dirty=false}
 function quit(){if(!dirty||confirm('放弃未保存的修改？'))d.close()}
@@ -6326,18 +6328,24 @@ download({'[Content_Types].xml':'<Types xmlns="'+ns+'package/2006/content-types"
 'xl/workbook.xml':'<workbook xmlns="'+ss+'" xmlns:r="'+rel+'"><sheets><sheet name="学习卡片" sheetId="1" r:id="rId1"/></sheets></workbook>',
 'xl/styles.xml':'<styleSheet xmlns="'+ss+'"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf xfId="0"/><xf xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
 'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+ss+'"><cols>'+[8,23,32,62,50].map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+xml+'</sheetData></worksheet>'},'学习卡片.xlsx')}
-function pick(zip,fromBackup=false){let f=document.createElement('input');f.type='file';f.accept=zip?'.zip':'.xlsx';f.onchange=safe(async()=>{
-let a=await f.files[0].arrayBuffer(),b=new Uint8Array(a),dv=new DataView(a),short=i=>dv.getUint16(i,true),long=i=>dv.getUint32(i,true),i=b.length-22;
+function cardImportMessage(message){const status=document.getElementById('cardImportStatus');status.hidden=false;status.textContent=message}
+function bindCardImport(f,zip,fromBackup=false){f.onchange=async()=>{try{
+const file=f.files?.[0];if(!file)return;f.value='';if(fromBackup)cardImportMessage('正在读取 '+file.name+'…');await loadCards();
+let a=await file.arrayBuffer(),b=new Uint8Array(a),dv=new DataView(a),short=i=>dv.getUint16(i,true),long=i=>dv.getUint32(i,true),i=b.length-22;
 while(i>=0&&long(i)!==0x06054b50)i--;if(i<0)throw Error('无效文件');let count=short(i+10),files={};i=long(i+16);
 for(let j=0;j<count;j++){let size=long(i+20),p=long(i+42),start=p+30+short(p+26)+short(p+28),name=dec.decode(b.slice(i+46,i+46+short(i+28)));if((zip?['cards.json']:['xl/sharedStrings.xml','xl/worksheets/sheet1.xml']).includes(name)){let bytes=b.slice(start,start+size);if(short(i+10)===8)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();files[name]=dec.decode(bytes)}i+=46+short(i+28)+short(i+30)+short(i+32)}
 let list=[],saved;
-if(zip){let o=JSON.parse(files['cards.json']);list=o.cards;saved=o.last;if(!Array.isArray(list)||!list.every(c=>typeof c.id==='string'&&typeof c.word==='string'&&c.word.trim()&&(!c.pic||/^data:image\/jpeg;base64,/.test(c.pic))&&(!c.funPic||/^data:image\/jpeg;base64,/.test(c.funPic))&&[...fields,'ipa','meaning','grade','pic','fun','funPic'].every(k=>c[k]==null||typeof c[k]==='string')))throw Error('备份格式错误')}
+if(zip){if(!files['cards.json'])throw Error('ZIP 内没有 cards.json 卡片数据');let o=JSON.parse(files['cards.json']);list=o.cards;saved=o.last;if(!Array.isArray(list)||!list.every(c=>typeof c.id==='string'&&typeof c.word==='string'&&c.word.trim()&&(!c.pic||/^data:image\/jpeg;base64,/.test(c.pic))&&(!c.funPic||/^data:image\/jpeg;base64,/.test(c.funPic))&&[...fields,'ipa','meaning','grade','pic','fun','funPic'].every(k=>c[k]==null||typeof c[k]==='string')))throw Error('备份格式错误')}
 else{let tags=(n,t)=>Array.from(n.getElementsByTagNameNS('*',t)),read=(p,t)=>tags(new DOMParser().parseFromString(files['xl/'+p+'.xml']||'<r/>','application/xml'),t),strings=read('sharedStrings','si').map(x=>x.textContent),rows=read('worksheets/sheet1','row').map(r=>{let ar=[];for(let c of tags(r,'c')){let j='ABCDE'.indexOf((c.getAttribute('r')||'').replace(/\d/g,'')),val=tags(c,'v')[0]?.textContent||'';ar[j]=c.getAttribute('t')==='s'?strings[+val]:c.getAttribute('t')==='inlineStr'?tags(c,'t').map(t=>t.textContent).join(''):val}return ar});if(!head.every((h,j)=>rows[0]?.[j]?.trim()===h))throw Error('请按导出的五列表头填写首张工作表');for(let r of rows.slice(1))if(r[1]?.trim())list.push({id:key(),word:r[1].trim(),sound:r[2]||'',roots:r[3]||'',example:r[4]||''})}
 let next=all.slice();for(let c of list){let j=next.findIndex(x=>zip?x.id===c.id:x.word===c.word&&x.example===c.example);if(j<0)next.push(c);else next[j]=zip?c:{...next[j],sound:c.sound,roots:c.roots}}
-if(!confirm('导入 '+list.length+' 张，新增 '+(next.length-all.length)+' 张。'+(zip?'同编号覆盖，保留其他卡片。':'同词同原句更新谐音和词根，保留原图。')))return;await commit(next);if(saved)remember(saved);if(!fromBackup)home();else alert('卡片导入完成，共 '+all.length+' 张')});f.click()}
+if(!confirm('导入 '+list.length+' 张，新增 '+(next.length-all.length)+' 张。'+(zip?'同编号覆盖，保留其他卡片。':'同词同原句更新谐音和词根，保留原图。'))){if(fromBackup)cardImportMessage('已取消导入，原卡片未修改');return}await commit(next);if(saved)remember(saved);if(!fromBackup)home();else{cardImportMessage('卡片导入完成，共 '+all.length+' 张');alert('卡片导入完成，共 '+all.length+' 张')}}catch(e){if(fromBackup)cardImportMessage('导入失败：'+e.message+'。请选择「导出卡片」生成的 ZIP 文件。');alert('导入失败：'+e.message)}}}
+function pick(zip,fromBackup=false){let f=document.createElement('input');f.type='file';f.accept=zip?'.zip,application/zip,application/x-zip-compressed':'.xlsx';f.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;display:block';(d.open?d:document.body).append(f);bindCardImport(f,zip,fromBackup);const handler=f.onchange;f.onchange=async()=>{try{await handler()}finally{f.remove()}};f.addEventListener('cancel',()=>f.remove(),{once:true});f.click()}
 function exportCardsZip(){download({'cards.json':JSON.stringify({cards:all,last:last()})},'学习卡片.zip')}
 document.getElementById('exportCardsZip').onclick=safe(async()=>{await loadCards();exportCardsZip()});
-document.getElementById('importCardsZip').onclick=safe(async()=>{await loadCards();pick(true,true)});
+const zipInput=document.getElementById('cardsZipFile');
+zipInput.addEventListener('click',()=>cardImportMessage('请选择导出的学习卡片 ZIP 文件'));
+zipInput.addEventListener('cancel',()=>cardImportMessage('已取消文件选择，可重新点击导入卡片'));
+bindCardImport(zipInput,true,true);
 })();
 </script>
 
