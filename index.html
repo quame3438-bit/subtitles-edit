@@ -294,7 +294,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
     <div id="currentSubtitle" class="subtitle">字幕会显示在这里</div>
   </div>
   <textarea id="currentInlineText" hidden aria-label="编辑当前字幕"></textarea><div class="current-cue-footer"><button type="button" class="secondary" title="吸收上一句词" aria-label="吸收上一句词" onclick="document.getElementById('absorbPrevWord').click()">⬅吸</button><button type="button" class="secondary" title="吸收下一句词" aria-label="吸收下一句词" onclick="document.getElementById('absorbNextWord').click()">吸➡</button><button type="button" class="secondary" title="句首减" aria-label="句首减" onclick="document.getElementById('cueShiftEarlier').click()">−首</button><button type="button" class="secondary" title="句末减" aria-label="句末减" onclick="document.getElementById('cueShiftLater').click()">末−</button><div id="currentMeta" class="small">0 / 0</div><button type="button" class="secondary" id="editCurrentInline">编辑</button><button type="button" class="secondary" id="finishCurrentInline">完成</button><button type="button" class="secondary" id="deleteCurrentSmart">删除</button><button type="button" class="secondary" id="undoCurrentSmart">撤销</button></div>
-  <div class="controls"><button type="button" class="secondary" id="studyPick">＋ 生词学习</button><button class="secondary" type="button" onclick="openDeck()">学习卡片</button></div>
+  <div class="controls"><button type="button" class="secondary" id="studyPick">＋ 生词学习</button><button class="secondary" type="button" onclick="openDeck()">制作卡片</button><button class="secondary" type="button" onclick="openDeck(null,true)">学习卡片</button></div>
 </div>
 
 <div class="card" id="timeSubtitlePlayCard">
@@ -6076,7 +6076,7 @@ const bili=q=>'https://search.bilibili.com/all?keyword='+enc(q);
 const daily=q=>'https://www.dailymotion.com/search/'+enc(q)+'/videos';
 function draw(){show();const a=entry.study;if(!Array.isArray(a.done))a.done=Array(8).fill(false);if(!kept.includes(step))step=0;E('studyTitle').textContent=entry.word;body.replaceChildren();body.append(node('p',`学习进度 ${kept.filter(i=>a.done[i]).length}/3 · 第${kept.indexOf(step)+1}步：${names[step]}`));
 row(...kept.map(i=>{const b=button((a.done[i]?'✓ ':'')+(kept.indexOf(i)+1)+' '+names[i],()=>{step=i;draw()});if(i===step){b.style.background='#111';b.style.color='#fff'}return b}));
-row(button('制作学习卡片',()=>openDeck({word:entry.word,example:a.original,original:a.original,source:a.source,start:a.start,end:a.end,roots:a.roots,meaning:a.meaning})),button('学习卡片库',()=>openDeck()));
+row(button('制作学习卡片',()=>openDeck({word:entry.word,example:a.original,original:a.original,source:a.source,start:a.start,end:a.end,roots:a.roots,meaning:a.meaning})),button('卡片管理',()=>openDeck()));
 const word=entry.word.trim(),exact='"'+word+'"';
 if(step===0){addSearches([['WordPlus 词+','https://wordplusai.cn/'],['词根词缀词典','https://morphemelexicon.com/'],['Etymonline 词源','https://www.etymonline.com/cn/word/'+enc(word)],['B站词根讲解',bili(word+' 词根 词源')],['YouTube 词根',yt(word+' etymology word roots')],['GPT 词根解析','https://chatgpt.com/?q='+enc('用中文讲解 '+word+' 的真实词源、词根词缀、同根词及记忆方法；如果是短语或句子，请解释重点词和搭配。')]]);body.append(node('p','WordPlus 和词根词缀词典需在网站内输入单词；短语或句子建议用 GPT 解析。'));field('roots','词根 / 词源笔记')}
 if(step===2){addSearches([['GPT 趣味记忆','https://chatgpt.com/?q='+enc('趣味讲解英语 '+word)],['AI 图片记忆','https://chatgpt.com/?q='+enc('直接生成一张帮助记忆英语 '+word+' 的趣味场景插画')],['YouTube 趣味讲解',yt(word+' meaning animation')],['YouTube 中文讲解',yt(word+' 单词讲解')],['Google 趣味讲解',google(word+' meaning animation')],['Bing 趣味讲解',bing(word+' meaning examples')],['B站 中文讲解',bili(word+' 单词讲解')]]);field('story','记忆联想 / 笔记')}
@@ -6084,7 +6084,7 @@ if(step===5){body.append(node('p','搜索含当前单词的真实英语视频。
 addSearches([['Yarn 影视原声','https://getyarn.io/yarn-find?text='+enc(word)],['YouGlish','https://youglish.com/pronounce/'+enc(word)+'/english/us'],['Google 视频（推荐）',google(exact+' English interview conversation')],['Bing 视频（推荐）',bing(exact+' English interview conversation')],['DuckDuckGo 视频',ddg(exact+' English movie conversation')],['Dailymotion 视频',daily(word+' English interview')],['B站 影视原声',bili(word+' 英语 影视原声')],['YouTube 网页原声',yt(exact+' English movie clips conversation')],['PlayPhrase 影视片段','https://www.playphrase.me/#/clip-search?language=en&q='+enc(word)]]);
 const note=node('p','各平台公开搜索可尝试，无需在本网页登录。具体视频可能要求登录、受地区限制，或没有包含该词的片段。');note.style.cssText='color:#777;font-size:12px;line-height:1.4';body.append(note)}
 row(button('上一步',()=>{step=kept[Math.max(0,kept.indexOf(step)-1)];draw()}),button('完成本步',()=>{a.done[step]=true;if(kept.every(i=>a.done[i])&&!a.due){a.review=0;a.due=Date.now()+600000}save();step=kept[Math.min(kept.length-1,kept.indexOf(step)+1)];draw()}));if(a.due)body.append(node('p','下次复习：'+new Date(a.due).toLocaleString()));}
-window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry)return;entry.study ||= {done:Array(8).fill(false)};if(!Array.isArray(entry.study.done))entry.study.done=Array(8).fill(false);step=kept.find(i=>!entry.study.done[i])??kept[0];draw()};document.addEventListener('selectionchange',()=>{const s=getSelection();if(s&&!s.isCollapsed&&E('currentSubtitle').contains(s.anchorNode)&&E('currentSubtitle').contains(s.focusNode))selection=s.toString().trim()});E('studyPick').addEventListener('pointerdown',()=>{const s=getSelection();if(s&&!s.isCollapsed&&E('currentSubtitle').contains(s.anchorNode))selection=s.toString().trim()});E('studyPick').onclick=()=>{const c=subs[current];if(!c){alert('请先导入字幕');return}if(playerReady){cancelSentencePlay();cancelSegmentPlay();stopLearning();pause()}const text=learningEnglish(c);const words=text.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g)||[];const chosen=selection;selection='';E('studyTitle').textContent='选择生词';body.replaceChildren();show();const input=node('input','');input.type='text';input.placeholder='输入单词或短语';input.value=chosen&&text.includes(chosen)?chosen:'';body.append(input);const selected=new Set();const chips=words.map((w,i)=>button(w,()=>{if(selected.has(i))selected.delete(i);else selected.add(i);sync()}));function sync(){chips.forEach((b,i)=>{b.setAttribute('aria-pressed',String(selected.has(i)));b.style.background=selected.has(i)?'#dbeafe':'#eee';b.style.color=selected.has(i)?'#174ea6':'#222'});input.value=words.filter((w,i)=>selected.has(i)).join(' ')}body.append(node('p','点击多个单词，按原文顺序组合；再次点击取消。'));const chipRow=node('div','');chipRow.className='row';chips.forEach(b=>{b.style.padding='8px 10px';b.setAttribute('aria-pressed','false');chipRow.append(b)});body.append(chipRow);row(button('全选整句',()=>{words.forEach((w,i)=>selected.add(i));sync();input.value=text.trim()}),button('清空选择',()=>{selected.clear();sync()}));input.addEventListener('input',()=>{selected.clear();chips.forEach(b=>{b.setAttribute('aria-pressed','false');b.style.background='#eee';b.style.color='#222'})});row(button('制作学习卡片',()=>{if(!input.value.trim())return alert('请先选词');openDeck({word:input.value.trim(),example:c.text,original:c.text,start:c.start,end:c.end,source:currentSourceKey})}),button('学习卡片库',()=>openDeck()));row(button('添加并开始学习',()=>{const w=input.value.trim();if(!w)return;book=activeVocabBook();if(!book){alert('请先创建生词本');return}let i=book.entries.findIndex(e=>e.word.toLowerCase()===w.toLowerCase());if(i<0){book.entries.push({id:'word_'+Date.now()+'_'+Math.random().toString(36).slice(2),word:w,imageIds:[],createdAt:new Date().toISOString()});i=book.entries.length-1}entry=book.entries[i];entry.study ||= {done:Array(8).fill(false)};Object.assign(entry.study,{original:c.text,start:c.start,end:c.end,source:currentSourceKey});save();window.openWordStudy(i)}))};E('studyDue').onclick=()=>{const due=vocabBooks.flatMap(b=>b.entries.filter(e=>e.study?.due&&e.study.due<=Date.now()).map(e=>({b,e})));show();E('studyTitle').textContent='今日复习 · '+due.length;body.replaceChildren();if(!due.length)body.append(node('p','暂无到期生词'));for(const {b,e} of due){row(button('听声音',()=>speak(e.word)),button('查看答案',()=>alert(e.word+'：'+(e.study.meaning||'未填写'))),button('记住了',()=>{const a=e.study;a.review=(a.review||0)+1;a.due=a.review<delays.length?Date.now()+delays[a.review]*86400000:null;save();E('studyDue').click()}),button('没记住',()=>{e.study.review=0;e.study.due=Date.now()+600000;save();E('studyDue').click()}))}};
+window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry)return;entry.study ||= {done:Array(8).fill(false)};if(!Array.isArray(entry.study.done))entry.study.done=Array(8).fill(false);step=kept.find(i=>!entry.study.done[i])??kept[0];draw()};document.addEventListener('selectionchange',()=>{const s=getSelection();if(s&&!s.isCollapsed&&E('currentSubtitle').contains(s.anchorNode)&&E('currentSubtitle').contains(s.focusNode))selection=s.toString().trim()});E('studyPick').addEventListener('pointerdown',()=>{const s=getSelection();if(s&&!s.isCollapsed&&E('currentSubtitle').contains(s.anchorNode))selection=s.toString().trim()});E('studyPick').onclick=()=>{const c=subs[current];if(!c){alert('请先导入字幕');return}if(playerReady){cancelSentencePlay();cancelSegmentPlay();stopLearning();pause()}const text=learningEnglish(c);const words=text.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g)||[];const chosen=selection;selection='';E('studyTitle').textContent='选择生词';body.replaceChildren();show();const input=node('input','');input.type='text';input.placeholder='输入单词或短语';input.value=chosen&&text.includes(chosen)?chosen:'';body.append(input);const selected=new Set();const chips=words.map((w,i)=>button(w,()=>{if(selected.has(i))selected.delete(i);else selected.add(i);sync()}));function sync(){chips.forEach((b,i)=>{b.setAttribute('aria-pressed',String(selected.has(i)));b.style.background=selected.has(i)?'#dbeafe':'#eee';b.style.color=selected.has(i)?'#174ea6':'#222'});input.value=words.filter((w,i)=>selected.has(i)).join(' ')}body.append(node('p','点击多个单词，按原文顺序组合；再次点击取消。'));const chipRow=node('div','');chipRow.className='row';chips.forEach(b=>{b.style.padding='8px 10px';b.setAttribute('aria-pressed','false');chipRow.append(b)});body.append(chipRow);row(button('全选整句',()=>{words.forEach((w,i)=>selected.add(i));sync();input.value=text.trim()}),button('清空选择',()=>{selected.clear();sync()}));input.addEventListener('input',()=>{selected.clear();chips.forEach(b=>{b.setAttribute('aria-pressed','false');b.style.background='#eee';b.style.color='#222'})});row(button('制作学习卡片',()=>{if(!input.value.trim())return alert('请先选词');openDeck({word:input.value.trim(),example:c.text,original:c.text,start:c.start,end:c.end,source:currentSourceKey})}),button('卡片管理',()=>openDeck()));row(button('添加并开始学习',()=>{const w=input.value.trim();if(!w)return;book=activeVocabBook();if(!book){alert('请先创建生词本');return}let i=book.entries.findIndex(e=>e.word.toLowerCase()===w.toLowerCase());if(i<0){book.entries.push({id:'word_'+Date.now()+'_'+Math.random().toString(36).slice(2),word:w,imageIds:[],createdAt:new Date().toISOString()});i=book.entries.length-1}entry=book.entries[i];entry.study ||= {done:Array(8).fill(false)};Object.assign(entry.study,{original:c.text,start:c.start,end:c.end,source:currentSourceKey});save();window.openWordStudy(i)}))};E('studyDue').onclick=()=>{const due=vocabBooks.flatMap(b=>b.entries.filter(e=>e.study?.due&&e.study.due<=Date.now()).map(e=>({b,e})));show();E('studyTitle').textContent='今日复习 · '+due.length;body.replaceChildren();if(!due.length)body.append(node('p','暂无到期生词'));for(const {b,e} of due){row(button('听声音',()=>speak(e.word)),button('查看答案',()=>alert(e.word+'：'+(e.study.meaning||'未填写'))),button('记住了',()=>{const a=e.study;a.review=(a.review||0)+1;a.due=a.review<delays.length?Date.now()+delays[a.review]*86400000:null;save();E('studyDue').click()}),button('没记住',()=>{e.study.review=0;e.study.due=Date.now()+600000;save();E('studyDue').click()}))}};
 })();
 </script>
 <style>
@@ -6098,53 +6098,95 @@ window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry
 #deck img{width:100%;max-height:47vh;object-fit:contain;border-radius:12px;display:block}
 #deck h2,#deck h3{margin:6px 0;color:#115950}
 #deck small{color:#526f6a}#deck summary{cursor:pointer;font-weight:bold}
+#deck .bar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch}
+#deck .bar button,#deck .bar a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:46px;padding:7px 3px;line-height:1.25;white-space:normal}
+#deck .bar.searchLine{grid-template-columns:minmax(0,1fr) 56px 56px}
+#deck .searchLine input{margin:0;min-width:0}
+#deck .result{background:white;border-radius:12px;padding:10px;margin:9px 0;overflow-wrap:anywhere}
+#deck img[hidden]{display:none}
+#deck details{border:1px solid #d2e4df;border-radius:10px;padding:10px;margin:9px 0}
+#deck summary{color:#115950}
+#deck .navDeck{position:sticky;top:-16px;background:#f7faf9;padding:8px 0;z-index:2}
+#deck.studyList{padding:0;height:92vh;height:92dvh;max-height:94dvh;overflow-anchor:none;background:#edf3f2}
+#deck .readerTop{position:sticky;top:0;z-index:3;background:#fbfefd;padding:12px 14px 9px;box-shadow:0 2px 9px #10312c12}
+#deck .readerTop .bar{grid-template-columns:62px 1fr 62px;margin:0;align-items:center}
+#deck .readerTop strong{text-align:center;font-size:17px}
+#deck .studyTile{margin:16px 12px 22px;scroll-margin-top:108px}
+#deck .studyTile article{cursor:pointer;border:1px solid #d6e5e2;line-height:1.65;min-height:0}
+#deck .studyTile article.front{display:grid;place-items:center;min-height:clamp(180px,38vh,350px);padding:8px;text-align:center;font-size:26px;font-weight:650;color:#174c49}
+#deck .front img{height:clamp(205px,42vh,385px);max-height:none;object-fit:contain}
+#deck .tileCaption{display:flex;justify-content:space-between;padding:0 5px 6px;font-size:13px;color:#486b65}
+#deck .readerTop .optionsGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+#deck .readerTop [hidden]{display:none}
+#deck .studyTile button[aria-pressed=true]{background:#12665c;color:white}
+#deck .studyTile button[aria-pressed=false]{background:white;color:#225e57}
+#deck .readerTop progress{display:block;width:100%;height:5px;accent-color:#167a6c;margin-top:8px}
 </style>
 <dialog id="deck"></dialog>
 <script>
 (()=>{
 const d=document.querySelector('#deck'),el=(t,s='',p=d)=>{let n=document.createElement(t);n.textContent=s;p.append(n);return n},safe=f=>async()=>{try{await f()}catch(e){alert('操作未完成：'+e.message)}},bar=(...pairs)=>{let r=el('div');r.className='bar';for(let [s,f] of pairs){let b=el('button',s,r);b.type='button';b.onclick=safe(f)}return r},key=()=>Date.now()+'-'+Math.random(),fields=['word','sound','roots','example'],head=['序号','单词','谐音','词根解释','原文例句'];
 let db,all=[],turn,queue=[],pos=0,back=false,dirty=false,pasteImage;
-function clear(){d.replaceChildren();d.scrollTop=0;turn=pasteImage=null;dirty=false}
+function clear(){d.onscroll=null;d.classList.remove("studyList");d.replaceChildren();d.scrollTop=0;turn=pasteImage=null;dirty=false}
 function quit(){if(!dirty||confirm('放弃未保存的修改？'))d.close()}
 d.oncancel=e=>{e.preventDefault();quit()};d.onclose=clear;
 function commit(list){return new Promise((ok,no)=>{let tx=db.transaction('cards','readwrite');tx.objectStore('cards').put(list,'all');tx.oncomplete=()=>{all=list;ok()};tx.onabort=()=>no(tx.error||Error('存储空间不足'))})}
-window.openDeck=c=>safe(async()=>{
+window.openDeck=(c,study=false)=>safe(async()=>{
 if(!db)db=await new Promise((ok,no)=>{let r=indexedDB.open('subtitle.picture.cards',1);r.onupgradeneeded=()=>r.result.createObjectStore('cards');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 all=await new Promise((ok,no)=>{let r=db.transaction('cards').objectStore('cards').get('all');r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)});
-if(playerReady)pause();d.showModal();c?edit(c):home()
+if(playerReady)pause();d.showModal();study?review(3):c?edit(c):home()
 })();
-function home(){
-clear();bar(['＋ 制作卡片',()=>edit({})],['关闭',quit]);el('h2','学习卡片 · '+all.length);
-bar(['继续复习',()=>review(0)],['随机',()=>review(1)],['只看不认识',()=>review(2)]);
+let query="",returnScroll=0;
+function home(restore=false){
+clear();bar(['＋ 制作卡片',()=>edit({})],['关闭',quit]);el('h2','制作卡片 · '+all.length);
+
 bar(['导出 Excel',excel],['导入 Excel',()=>pick(false)]);
 bar(['完整备份 ZIP',()=>download({'cards.json':JSON.stringify({cards:all,last:last()})},'学习卡片.zip')],['恢复 ZIP',()=>pick(true)]);
-el('small','Excel 仅含五列文字。ZIP 包含图片和进度，不含视频。数据保存在当前浏览器，请定期备份。');
-let q=el('input');q.placeholder='搜索单词、释义或原句';let box=el('div');
-(q.oninput=()=>{box.replaceChildren();for(let c of all.filter(c=>[...fields,'meaning'].some(k=>c[k]?.toLowerCase().includes(q.value.toLowerCase())))){box.append(bar([c.word+' · '+(c.grade||'未学'),()=>review(0,c.id)],['编辑',()=>edit(c)],['删除',async()=>{if(confirm('删除卡片 '+c.word+'？')){await commit(all.filter(x=>x!==c));q.oninput()}}]))}})()
+el('small','Excel 仅含五列文字。ZIP 包含趣味讲解、两张图片和进度，不含视频。数据保存在当前浏览器，请定期备份。');
+const line=bar(['搜索',()=>{refresh();q.blur();status.scrollIntoView({block:'nearest'})}],['清空',()=>{q.value='';refresh()}]);line.classList.add('searchLine');
+let q=el('input','',line);line.prepend(q);q.type='search';q.enterKeyHint='search';q.placeholder='搜索卡片中的单词或释义';q.value=query;
+let status=el('small');status.setAttribute('role','status');let box=el('div');
+q.oninput=refresh;q.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();line.querySelector('button').click()}};
+function refresh(){
+query=q.value;let term=normalizeTerm(query),hits=findCards(all,query);box.replaceChildren();
+status.textContent=!all.length?'卡片库为空，请先制作或导入卡片。':term?(hits.length?'找到 '+hits.length+' 张卡片':'未找到匹配卡片，请换个关键词。'):'全部 '+hits.length+' 张卡片';
+for(const c of hits){let item=el('div','',box);item.className='result';el('b',c.word,item);
+item.append(bar(['编辑',()=>edit(c)],['删除',async()=>{if(confirm('删除卡片 '+c.word+'？')){await commit(all.filter(x=>x!==c));refresh()}}]))}}
+refresh();if(restore===true)d.scrollTop=returnScroll;
 }
+function normalizeTerm(t){return String(t??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ')}
+function findCards(cards,q){let term=normalizeTerm(q);return cards.filter(c=>['word','sound','roots','example','meaning','fun','ipa'].some(k=>normalizeTerm(c[k]).includes(term))).sort((a,b)=>Number(normalizeTerm(b.word)===term)-Number(normalizeTerm(a.word)===term))}
 const last=()=>{try{return localStorage.getItem('deckLast')}catch{}},remember=id=>{try{localStorage.setItem('deckLast',id)}catch{}};
 function edit(src){
 clear();let c={...src},busy=false;
 bar(['返回卡片库',()=>{if(!dirty||confirm('放弃修改？'))home()}],['关闭',quit]);
 function field(k,label,rows=1){let l=el('label',label),t=el('textarea','',l);t.rows=rows;t.value=c[k]||'';t.oninput=()=>{dirty=true;c[k]=t.value};return t}
 let word=field('word','单词 / 词组'),ex=field('example','原文例句 · 中英对照',3);
-let pic=el('img');if(c.pic)pic.src=c.pic;pic.hidden=!c.pic;
-pasteImage=async f=>{if(!f||busy)return;busy=true;try{let i=new Image(),url=URL.createObjectURL(f);try{i.src=url;await i.decode()}finally{URL.revokeObjectURL(url)}let a=document.createElement('canvas'),s=Math.min(1,1200/Math.max(i.width,i.height));a.width=i.width*s;a.height=i.height*s;let g=a.getContext('2d');g.fillStyle='white';g.fillRect(0,0,a.width,a.height);g.drawImage(i,0,0,a.width,a.height);pic.src=c.pic=a.toDataURL('image/jpeg',.86);pic.hidden=false;hint.textContent="图片已载入，请保存卡片";zone.hidden=true;zone.style.display="none";dirty=true}finally{busy=false}};
-let file=el('input');file.type='file';file.accept='image/*';file.onchange=safe(()=>pasteImage(file.files[0]));
-let links=bar(['移除图片',()=>{c.pic='';pic.hidden=true;dirty=true;file.value='';hint.textContent=''}],['粘贴图片',async()=>{
-try{for(const item of await navigator.clipboard.read()){for(const t of item.types.filter(x=>x.startsWith('image/'))){try{await pasteImage(await item.getType(t));return}catch{}}}}catch{}
+function imageEditor(k){
+let pic=el('img');if(c[k])pic.src=c[k];pic.hidden=!c[k];
+const receive=async f=>{if(!f||busy)return;busy=true;try{let i=new Image(),url=URL.createObjectURL(f);try{i.src=url;await i.decode()}finally{URL.revokeObjectURL(url)}let a=document.createElement('canvas'),s=Math.min(1,1200/Math.max(i.width,i.height));a.width=i.width*s;a.height=i.height*s;let g=a.getContext('2d');g.fillStyle='white';g.fillRect(0,0,a.width,a.height);g.drawImage(i,0,0,a.width,a.height);pic.src=c[k]=a.toDataURL('image/jpeg',.86);pic.hidden=false;hint.textContent="图片已载入，请保存卡片";zone.hidden=true;zone.style.display="none";dirty=true}finally{busy=false}};
+let file=el('input');file.type='file';file.accept='image/*';file.onchange=safe(()=>receive(file.files[0]));
+let links=bar(['移除图片',()=>{c[k]='';pic.hidden=true;dirty=true;file.value='';hint.textContent=''}],[k==='pic'?'粘贴图片':'粘贴趣味配图',async()=>{
+try{for(const item of await navigator.clipboard.read()){for(const t of item.types.filter(x=>x.startsWith('image/'))){try{await receive(await item.getType(t));return}catch{}}}}catch{}
 zone.hidden=false;zone.style.display='block';zone.focus();hint.textContent='请长按下方框，选择系统「粘贴」。如果复制的是链接，请回到图片上长按复制，或从相册选取。'
 }]);
 let hint=el('small');hint.setAttribute('role','status');
-let zone=el('textarea');zone.hidden=true;zone.style.setProperty('display','none');zone.rows=2;zone.placeholder='在这里长按 → 粘贴图片';zone.oninput=()=>{zone.value='';hint.textContent='收到的是文字或链接，请复制图片本身，或从相册选取。'};
-let prompts=bar();for(let [s,p] of [['GPT 生成图片','直接生成一幅无文字、无字母、无水印的正方形趣味记忆插画，用夸张动作突出语境中的词义。'],['GPT 词根解析','请在一个独立的 json 代码框内仅输出一个合法JSON对象，使用英文半角双引号作为JSON定界符，键为ipa(美式音标)、meaning(语境中文义)、sound(中文谐音和趣味联想，注明仅助记)、roots(用中文详细讲真实词源演变、词根词缀、同根词及记忆方法，区分历史与联想，不确定不编造，短语或句子解释重点词及搭配，用转义换行)。']]){let a=el('a',s,prompts);a.href='https://chatgpt.com/';a.target='_blank';a.rel='noopener';a.onclick=e=>{if(!c.word?.trim()){e.preventDefault();return alert('先填写单词')}a.href='https://chatgpt.com/?q='+encodeURIComponent(p+' 目标：'+c.word+' 原句仅供参考：'+(c.example||''))}}
-el('small','打开 GPT 后发送提问。把返回的文字粘贴到下面，图片可从相册上传。');
-let raw=el('textarea');raw.placeholder='粘贴 GPT 返回的 JSON';raw.rows=2;
-let inputs={};bar(['绑定 GPT 结果',()=>{let o=parseCardReply(raw.value);if(!o.roots||!o.sound)throw Error('请使用上方解析按钮生成完整结果');for(let k in inputs)if(typeof o[k]==='string')inputs[k].value=c[k]=o[k];raw.value='';fitAll();notice.scrollIntoView({block:'center'});dirty=true;notice.textContent='已绑定，请核对下方内容并保存卡片。'}]);
+let zone=el('textarea');zone.receive=receive;zone.hidden=true;zone.style.setProperty('display','none');zone.rows=2;zone.placeholder='在这里长按 → 粘贴图片';zone.oninput=()=>{zone.value='';hint.textContent='收到的是文字或链接，请复制图片本身，或从相册选取。'};
+return receive}
+el('h3','卡片正面');pasteImage=imageEditor('pic');
+let prompts=bar();for(let [s,p] of [['GPT 生成图片','直接生成一幅无文字、无字母、无水印的正方形趣味记忆插画，用夸张动作突出语境中的词义。'],['GPT 词根＋趣味讲解','请分别输出两个独立的代码框，不加框外文字。第一个 json 框仅输出一个合法JSON对象，使用英文半角双引号作为JSON定界符，键为ipa(美式音标)、meaning(语境中文义)、sound(中文谐音和趣味联想，注明仅助记)、roots(用中文详细讲真实词源演变、词根词缀、同根词及记忆方法，区分历史与联想，不确定不编造，短语或句子解释重点词及搭配，用转义换行)。第二个 text 代码框首行 [FUN]，末行 [/FUN]。框内用中文写趣味标题、词性和美式音标、夸张有趣的场景对白及翻译、趣味谐音（注明助记）、三组双语场景例句、近义词一句话区别和记忆提示。视频链接由网页提供。']]){let a=el('a',s,prompts);a.href='https://chatgpt.com/';a.target='_blank';a.rel='noopener';a.onclick=e=>{if(!c.word?.trim()){e.preventDefault();return alert('先填写单词')}a.href='https://chatgpt.com/?q='+encodeURIComponent(p+' 目标：'+c.word+' 原句仅供参考：'+(c.example||''))}}
+el('small','一次提问，分两框输出。整段复制后绑定，或把第一框粘到这里、第二框粘到下方趣味讲解。');
+let raw=el('textarea');raw.placeholder='粘贴 GPT 全部回答或词根 JSON';raw.rows=2;
+let inputs={};bar(['绑定 GPT 结果',()=>{let o=parseBoth(raw.value);if(!o.roots||!o.sound)throw Error('请使用上方解析按钮生成完整结果');for(let k in inputs)if(typeof o[k]==='string')inputs[k].value=c[k]=o[k];raw.value='';fitAll();notice.scrollIntoView({block:'center'});dirty=true;notice.textContent='已绑定，请核对下方内容并保存卡片。'}]);
 let notice=el("small");notice.setAttribute("role","status");for(let [k,s,n] of [['ipa','美式音标',1],['meaning','中文意思',1],['sound','① 谐音',2],['roots','② GPT 词根解释',7]])inputs[k]=field(k,s,n);
+let fold=el('details');el('summary','② GPT 词根解析',fold);fold.append(inputs.roots.parentNode);inputs.roots.previousSibling.textContent='';
+fold.ontoggle=()=>{if(fold.open)fitBox(inputs.roots)};
+inputs.fun=field('fun','③ 趣味讲解 · 可粘贴文字或图片',4);
+inputs.fun.receive=imageEditor('funPic');
+inputs.fun.addEventListener('input',()=>{let t=unwrapFun(inputs.fun.value);if(t!=null)c.fun=inputs.fun.value=t});
 const boxes=[word,ex,raw,...Object.values(inputs)];
 function fitBox(t){
- if(!t.isConnected)return;
+ if(!t.isConnected||!t.clientWidth)return;
  const scroll=d.scrollTop;
  t.style.height='0px';
  t.style.height=Math.ceil(t.scrollHeight+t.offsetHeight-t.clientHeight+1)+'px';
@@ -6164,18 +6206,32 @@ if(window.ResizeObserver){
  });
  watcher.observe(word);
 }
-bar(['保存卡片',async()=>{if(busy)throw Error('图片处理中');if(!c.word?.trim())throw Error('请输入单词');c.word=c.word.trim();if(!c.id&&all.some(x=>x.word===c.word)&&!confirm('已有同名卡片，另存一张？'))return;c.id ||= key();await commit(all.some(x=>x.id===c.id)?all.map(x=>x.id===c.id?c:x):[...all,c]);home()}])
+bar(['保存卡片',async()=>{if(busy)throw Error('图片处理中');if(!c.word?.trim())throw Error('请输入单词');c.word=c.word.trim();if(!c.id&&all.some(x=>x.word===c.word)&&!confirm('已有同名卡片，另存一张？'))return;c.id ||= key();await commit(all.some(x=>x.id===c.id)?all.map(x=>x.id===c.id?c:x):[...all,c]);query='';home()}])
 }
 d.addEventListener('paste',e=>{
 if(!pasteImage||!e.clipboardData)return;
 const t=e.clipboardData, f=[...t.files,...Array.from(t.items||[],x=>x.kind==='file'?x.getAsFile():null)].find(x=>x&&(/^image\//i.test(x.type)||/\.(png|jpg|jpeg|webp|heic|gif)$/i.test(x.name)));
-if(f){e.preventDefault();safe(()=>pasteImage(f))();return}
+const receive=e.target.receive||pasteImage;
+if(f){
+ e.preventDefault();
+ const text=t.getData('text/plain').trim();
+ if(e.target.receive&&e.target.placeholder!=='在这里长按 → 粘贴图片'&&text&&!/^(https?:|data:)/i.test(text)){
+ e.target.setRangeText(text,e.target.selectionStart,e.target.selectionEnd,'end');e.target.dispatchEvent(new Event('input',{bubbles:true}))
+ }
+ safe(()=>receive(f))();return
+}
 if(e.target.placeholder!=='在这里长按 → 粘贴图片')return;
 e.preventDefault();
 let data=(t.getData('text/html').match(/<img\b[^>]*?\ssrc=["'](data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+)["']/i)||[])[1]||t.getData('text/plain').trim();
-if(/^data:image\/(png|jpeg|webp|gif);base64,/i.test(data))safe(async()=>pasteImage(await (await fetch(data)).blob()))();
+if(/^data:image\/(png|jpeg|webp|gif);base64,/i.test(data))safe(async()=>receive(await (await fetch(data)).blob()))();
 else e.target.oninput();
 });
+function unwrapFun(t){return t.match(/\[FUN\]([\s\S]*?)\[\/FUN\]/i)?.[1].trim()}
+function parseBoth(t){
+const i=t.search(/\[FUN\]/i),o=parseCardReply(i<0?t:t.slice(0,i));
+if(i>=0){let f=unwrapFun(t);if(!f)throw Error('趣味讲解未复制完整，请复制到 [/FUN]');o.fun=f}
+return o
+}
 function parseCardReply(text){
 const start=text.indexOf('{'),end=text.lastIndexOf('}'),bad=()=>{throw Error('请复制 GPT 完整回答，包含从 { 到 } 的音标、释义、谐音和词根解释。原内容已保留。')};
 if(start<0||end<=start)bad();
@@ -6192,15 +6248,52 @@ try{obj[m[1]]=JSON.parse('"'+val+'"')}catch{obj[m[1]]=val.replace(/\\n/g,'\n').r
 if(!['sound','roots'].every(k=>typeof obj?.[k]==='string'&&obj[k].trim()))bad();
 return obj
 }
-function review(mode,id){queue=all.filter(x=>mode!==2||x.grade==='不认识');if(!queue.length)return alert('暂无符合条件的卡片');if(mode===1)for(let i=queue.length-1;i;i--){let j=Math.floor(Math.random()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]]}pos=mode?0:Math.max(0,queue.findIndex(x=>x.id===(id||last())));back=false;show()}
-function show(){clear();let c=queue[pos];remember(c.id);bar(['卡片库',home],['编辑',()=>edit(c)],['关闭',quit]);el('small',(pos+1)+' / '+queue.length+'　轻触翻面 · 左右滑动换卡');
-let face=el('article');if(back){el('h2',c.word,face);el('div',[c.ipa,c.meaning].filter(Boolean).join('  '),face);el('h3','① 谐音',face);el('div',c.sound||'待补充',face);let det=el('details','',face);det.open=true;el('summary','② GPT 词根解释',det);el('div',c.roots||'待补充',det);el('h3','③ 原文例句',face);let line=el('div','',face);for(let s of (c.example||'待补充').split(new RegExp('('+c.word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig')))el(s.toLowerCase()===c.word.toLowerCase()?'mark':'span',s,line)}
-else if(c.pic)el('img','',face).src=c.pic;else el('h3','尚未配图 · 点击翻面',face);
-turn=n=>{if(n){pos=(pos+n+queue.length)%queue.length;back=false}else back=!back;show()};
-face.onclick=e=>{if(!e.target.closest('summary')&&!getSelection().toString())turn(0)};let x,y;face.ontouchstart=e=>{x=e.touches[0].clientX;y=e.touches[0].clientY};face.ontouchend=e=>{let dx=e.changedTouches[0].clientX-x;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(e.changedTouches[0].clientY-y)){if(e.cancelable)e.preventDefault();turn(dx<0?1:-1)}};
-bar(['上一张',()=>turn(-1)],['翻面',()=>turn(0)],['下一张',()=>turn(1)]);
-if(back){bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.word);u.lang='en-US';speechSynthesis.speak(u)}],['播放原句',()=>{let i=subs.findIndex(s=>s.text===c.original&&s.start===c.start);if(!playerReady||i<0||currentSourceKey!==c.source)return alert('需制卡时的原视频及字幕，Excel 不含时间信息');d.close();document.getElementById('studyOverlay').hidden=true;cancelSentencePlay();current=i;renderAll();document.getElementById('sentenceAutoMode').value='single';document.getElementById('sentencePlayTimes').value='1';playSelectedSentence()}]);
-bar(...['不认识','模糊','已掌握'].map(grade=>[grade,async()=>{let v={...c,grade};await commit(all.map(a=>a.id===c.id?v:a));queue[pos]=v;turn(1)}]))}}
+let savingGrade=false;
+function review(mode){
+let target=mode===0?last():null;
+let next=all.filter(x=>mode!==2||x.grade==='不认识');
+if(mode===2&&!next.length)return alert('还没有标记为不认识的卡片');
+if(mode===1)for(let i=next.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[next[i],next[j]]=[next[j],next[i]]}
+clear();queue=next;pos=0;d.classList.add('studyList');
+const headBox=el('div');headBox.className='readerTop';
+let nav=bar(['返回',quit],['选项',()=>{menu.hidden=!menu.hidden}]);headBox.append(nav);
+let total=el('strong','总单词数 '+all.length,nav);nav.insertBefore(total,nav.children[1]);
+let meter=el('progress','',headBox);meter.max=queue.length||1;meter.value=queue.length?1:0;
+let menu=bar(['从头复习',()=>review(3)],['继续复习',()=>review(0)],['随机复习',()=>review(1)],['只看不认识',()=>review(2)]);menu.className='optionsGrid';menu.hidden=true;headBox.append(menu);
+if(!queue.length){el('p','还没有卡片，请返回「制作卡片」新增或导入。').style.padding='18px';return}
+const tiles=[];
+function go(i){i=Math.min(tiles.length-1,Math.max(0,i));menu.hidden=true;tiles[i].scrollIntoView({block:'start'});pos=i;meter.value=i+1;remember(queue[i].id)}
+function paint(i,back){
+ let c=queue[i],tile=tiles[i];tile.replaceChildren();
+ let cap=el('div','',tile);cap.className='tileCaption';el('span',(i+1)+' / '+queue.length+' · '+(c.grade||'未学'),cap);el('span',back?'轻触回到正面':'轻触翻面',cap);
+let face=el('article','',tile);if(back){el('h2',c.word,face);el('div',[c.ipa,c.meaning].filter(Boolean).join('  '),face);el('h3','① 谐音',face);el('div',c.sound||'待补充',face);let det=el('details','',face);det.open=false;el('summary','② GPT 词根解析',det);el('div',c.roots||'待补充',det);el('h3','③ 原文例句',face);let line=el('div','',face);for(let s of (c.example||'待补充').split(new RegExp('('+c.word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig')))el(s.toLowerCase()===c.word.toLowerCase()?'mark':'span',s,line);
+let fun=el('details','',face);el('summary','④ 趣味讲解',fun);
+if(c.funPic)el('img','',fun).src=c.funPic;
+el('div',c.fun||(!c.funPic?'点击编辑添加趣味讲解。':''),fun);
+let videos=el('div','',fun);videos.className='bar';
+for(let [name,url] of [['趣味讲解','https://www.youtube.com/results?search_query='+encodeURIComponent(c.word+' 英语单词趣味讲解')],['影视例句','https://www.youtube.com/results?search_query='+encodeURIComponent('"'+c.word+'" movie clips')],['Yarn 原声','https://getyarn.io/yarn-find?text='+encodeURIComponent(c.word)]]){let a=el('a',name,videos);a.href=url;a.target='_blank';a.rel='noopener noreferrer'}
+}
+else{face.className='front';if(c.pic){let image=el('img','',face);image.loading='lazy';image.decoding='async';image.alt='记忆插图';image.src=c.pic}else face.textContent=c.word}
+
+ tile.flip=()=>{let y=tile.getBoundingClientRect().top;paint(i,!back);if(y<headBox.getBoundingClientRect().bottom-5)go(i)};
+ face.onclick=e=>{if(!e.target.closest('details,a,button')&&!getSelection().toString())tile.flip()};
+if(back){tile.append(bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.word);u.lang='en-US';speechSynthesis.speak(u)}],['播放原句',()=>{let i=subs.findIndex(s=>s.text===c.original&&s.start===c.start);if(!playerReady||i<0||currentSourceKey!==c.source)return alert('需制卡时的原视频及字幕，Excel 不含时间信息');d.close();document.getElementById('studyOverlay').hidden=true;cancelSentencePlay();current=i;renderAll();document.getElementById('sentenceAutoMode').value='single';document.getElementById('sentencePlayTimes').value='1';playSelectedSentence()}]));
+
+ const grades=bar(...['不认识','模糊','已掌握'].map(grade=>[grade,async()=>{
+ if(savingGrade)return;savingGrade=true;
+ try{let v={...c,grade};await commit(all.map(a=>a.id===c.id?v:a));if(!tile.isConnected)return;queue[i]=v;paint(i,true);if(i+1<tiles.length)go(i+1)}finally{savingGrade=false}
+ }]));
+ Array.from(grades.children).forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===c.grade)));tile.append(grades);
+ }
+}
+queue.forEach((c,i)=>{let tile=el('div');tile.className='studyTile';tiles.push(tile);paint(i,false)});
+bar(['回到第一张',()=>review(3)],['返回',quit]).style.margin='12px';
+turn=n=>n?go(pos+n):tiles[pos].flip();
+d.onscroll=()=>{let anchor=headBox.getBoundingClientRect().bottom+65,idx=0,hi=tiles.length;
+while(idx<hi){let mid=(idx+hi)>>1;if(tiles[mid].getBoundingClientRect().top<=anchor)idx=mid+1;else hi=mid}
+pos=Math.max(0,idx-1);if(d.scrollTop>1&&d.scrollTop+d.clientHeight>=d.scrollHeight-2)pos=tiles.length-1;meter.value=pos+1;remember(queue[pos].id)};
+if(target)go(Math.max(0,queue.findIndex(c=>c.id===target)));else d.scrollTop=0
+}
 window.addEventListener('keydown',e=>{if(!d.open||!turn||!['ArrowLeft','ArrowRight',' '].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();turn(e.key===' '?0:e.key==='ArrowLeft'?-1:1)},true);
 const enc=new TextEncoder(),dec=new TextDecoder(),u=n=>[n&255,n>>8&255],v=n=>[...u(n),...u(n>>>16)];
 function download(files,name){
@@ -6222,7 +6315,7 @@ let a=await f.files[0].arrayBuffer(),b=new Uint8Array(a),dv=new DataView(a),shor
 while(i>=0&&long(i)!==0x06054b50)i--;if(i<0)throw Error('无效文件');let count=short(i+10),files={};i=long(i+16);
 for(let j=0;j<count;j++){let size=long(i+20),p=long(i+42),start=p+30+short(p+26)+short(p+28),name=dec.decode(b.slice(i+46,i+46+short(i+28)));if((zip?['cards.json']:['xl/sharedStrings.xml','xl/worksheets/sheet1.xml']).includes(name)){let bytes=b.slice(start,start+size);if(short(i+10)===8)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();files[name]=dec.decode(bytes)}i+=46+short(i+28)+short(i+30)+short(i+32)}
 let list=[],saved;
-if(zip){let o=JSON.parse(files['cards.json']);list=o.cards;saved=o.last;if(!Array.isArray(list)||!list.every(c=>typeof c.id==='string'&&typeof c.word==='string'&&c.word.trim()&&(!c.pic||/^data:image\/jpeg;base64,/.test(c.pic))&&[...fields,'ipa','meaning','grade','pic'].every(k=>c[k]==null||typeof c[k]==='string')))throw Error('备份格式错误')}
+if(zip){let o=JSON.parse(files['cards.json']);list=o.cards;saved=o.last;if(!Array.isArray(list)||!list.every(c=>typeof c.id==='string'&&typeof c.word==='string'&&c.word.trim()&&(!c.pic||/^data:image\/jpeg;base64,/.test(c.pic))&&(!c.funPic||/^data:image\/jpeg;base64,/.test(c.funPic))&&[...fields,'ipa','meaning','grade','pic','fun','funPic'].every(k=>c[k]==null||typeof c[k]==='string')))throw Error('备份格式错误')}
 else{let tags=(n,t)=>Array.from(n.getElementsByTagNameNS('*',t)),read=(p,t)=>tags(new DOMParser().parseFromString(files['xl/'+p+'.xml']||'<r/>','application/xml'),t),strings=read('sharedStrings','si').map(x=>x.textContent),rows=read('worksheets/sheet1','row').map(r=>{let ar=[];for(let c of tags(r,'c')){let j='ABCDE'.indexOf((c.getAttribute('r')||'').replace(/\d/g,'')),val=tags(c,'v')[0]?.textContent||'';ar[j]=c.getAttribute('t')==='s'?strings[+val]:c.getAttribute('t')==='inlineStr'?tags(c,'t').map(t=>t.textContent).join(''):val}return ar});if(!head.every((h,j)=>rows[0]?.[j]?.trim()===h))throw Error('请按导出的五列表头填写首张工作表');for(let r of rows.slice(1))if(r[1]?.trim())list.push({id:key(),word:r[1].trim(),sound:r[2]||'',roots:r[3]||'',example:r[4]||''})}
 let next=all.slice();for(let c of list){let j=next.findIndex(x=>zip?x.id===c.id:x.word===c.word&&x.example===c.example);if(j<0)next.push(c);else next[j]=zip?c:{...next[j],sound:c.sound,roots:c.roots}}
 if(!confirm('导入 '+list.length+' 张，新增 '+(next.length-all.length)+' 张。'+(zip?'同编号覆盖，保留其他卡片。':'同词同原句更新谐音和词根，保留原图。')))return;await commit(next);if(saved)remember(saved);home()});f.click()}
