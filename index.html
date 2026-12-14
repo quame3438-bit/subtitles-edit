@@ -6277,7 +6277,7 @@ else{face.className='front';if(c.pic){let image=el('img','',face);image.loading=
 
  tile.flip=()=>{let y=tile.getBoundingClientRect().top;paint(i,!back);if(y<headBox.getBoundingClientRect().bottom-5)go(i)};
  face.onclick=e=>{if(!e.target.closest('details,a,button')&&!getSelection().toString())tile.flip()};
-if(back){tile.append(bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.word);u.lang='en-US';speechSynthesis.speak(u)}],['播放原句',()=>{let i=subs.findIndex(s=>s.text===c.original&&s.start===c.start);if(!playerReady||i<0||currentSourceKey!==c.source)return alert('需制卡时的原视频及字幕，Excel 不含时间信息');d.close();document.getElementById('studyOverlay').hidden=true;cancelSentencePlay();current=i;renderAll();document.getElementById('sentenceAutoMode').value='single';document.getElementById('sentencePlayTimes').value='1';playSelectedSentence()}]));
+if(back){tile.append(bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.word);u.lang='en-US';speechSynthesis.speak(u)}],['播放原句',()=>{let i=subs.findIndex(s=>s.text===c.original&&s.start===c.start);if(!playerReady||i<0||currentSourceKey!==c.source)return alert('需制卡时的原视频及字幕，Excel 不含时间信息');cancelSentencePlay();current=i;document.getElementById('sentenceAutoMode').value='single';document.getElementById('sentencePlayTimes').value='1';playSelectedSentence()}]));
 
  const grades=bar(...['不认识','模糊','已掌握'].map(grade=>[grade,async()=>{
  if(savingGrade)return;savingGrade=true;
