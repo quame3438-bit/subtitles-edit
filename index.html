@@ -227,7 +227,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-13 生词多选词根版</span></h1>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-14 学习卡片左右滑动版</span></h1>
 <div class="version">模块顺序可调整 · 自动保存 · 字幕微调</div>
 
 <div class="card">
@@ -5326,7 +5326,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-13 生词多选词根版";
+  $("#buildTime").textContent="12-14 学习卡片左右滑动版";
 }
 updateBuildTime();
 renderAll();
@@ -6120,7 +6120,7 @@ window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry
 #deck .readerTop [hidden]{display:none}
 #deck .studyTile button[aria-pressed=true]{background:#12665c;color:white}
 #deck .studyTile button[aria-pressed=false]{background:white;color:#225e57}
-#deck .readerTop progress{display:block;width:100%;height:5px;accent-color:#167a6c;margin-top:8px}
+#deck .swipeStage{touch-action:pan-y;overflow:hidden;min-width:0} #deck .swipeNav{position:sticky;bottom:0;background:#edf3f2;padding:8px 12px;margin:0;grid-template-columns:1fr auto 1fr;align-items:center;z-index:2} #deck .swipeNav strong{text-align:center;min-width:64px} #deck .studyTile{margin-bottom:12px} #deck .readerTop progress{display:block;width:100%;height:5px;accent-color:#167a6c;margin-top:8px}
 </style>
 <dialog id="deck"></dialog>
 <script>
@@ -6262,7 +6262,10 @@ let meter=el('progress','',headBox);meter.max=queue.length||1;meter.value=queue.
 let menu=bar(['从头复习',()=>review(3)],['继续复习',()=>review(0)],['随机复习',()=>review(1)],['只看不认识',()=>review(2)]);menu.className='optionsGrid';menu.hidden=true;headBox.append(menu);
 if(!queue.length){el('p','还没有卡片，请返回「制作卡片」新增或导入。').style.padding='18px';return}
 const tiles=[];
-function go(i){i=Math.min(tiles.length-1,Math.max(0,i));menu.hidden=true;tiles[i].scrollIntoView({block:'start'});pos=i;meter.value=i+1;remember(queue[i].id)}
+const stage=el('div');stage.className='swipeStage';
+const tile=el('div','',stage);tile.className='studyTile';
+let counter,prevBtn,nextBtn;
+function go(i){i=Math.min(queue.length-1,Math.max(0,i));menu.hidden=true;pos=i;tiles.length=0;tiles[i]=tile;paint(i,false);meter.value=i+1;counter.textContent=(i+1)+' / '+queue.length;prevBtn.disabled=i===0;nextBtn.disabled=i===queue.length-1;remember(queue[i].id);d.scrollTop=0}
 function paint(i,back){
  let c=queue[i],tile=tiles[i];tile.replaceChildren();
  let cap=el('div','',tile);cap.className='tileCaption';el('span',(i+1)+' / '+queue.length+' · '+(c.grade||'未学'),cap);el('span',back?'轻触回到正面':'轻触翻面',cap);
@@ -6275,24 +6278,26 @@ for(let [name,url] of [['趣味讲解','https://www.youtube.com/results?search_q
 }
 else{face.className='front';if(c.pic){let image=el('img','',face);image.loading='lazy';image.decoding='async';image.alt='记忆插图';image.src=c.pic}else face.textContent=c.word}
 
- tile.flip=()=>{let y=tile.getBoundingClientRect().top;paint(i,!back);if(y<headBox.getBoundingClientRect().bottom-5)go(i)};
+ tile.flip=()=>{paint(i,!back);d.scrollTop=0};
  face.onclick=e=>{if(!e.target.closest('details,a,button')&&!getSelection().toString())tile.flip()};
 if(back){tile.append(bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.word);u.lang='en-US';speechSynthesis.speak(u)}],['播放原句',()=>{let i=subs.findIndex(s=>s.text===c.original&&s.start===c.start);if(!playerReady||i<0||currentSourceKey!==c.source)return alert('需制卡时的原视频及字幕，Excel 不含时间信息');cancelSentencePlay();current=i;document.getElementById('sentenceAutoMode').value='single';document.getElementById('sentencePlayTimes').value='1';playSelectedSentence()}]));
 
  const grades=bar(...['不认识','模糊','已掌握'].map(grade=>[grade,async()=>{
  if(savingGrade)return;savingGrade=true;
- try{let v={...c,grade};await commit(all.map(a=>a.id===c.id?v:a));if(!tile.isConnected)return;queue[i]=v;paint(i,true);if(i+1<tiles.length)go(i+1)}finally{savingGrade=false}
+ try{let v={...c,grade};await commit(all.map(a=>a.id===c.id?v:a));queue[i]=v;if(!tile.isConnected||pos!==i)return;paint(i,true);if(i+1<queue.length)go(i+1)}finally{savingGrade=false}
  }]));
  Array.from(grades.children).forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===c.grade)));tile.append(grades);
  }
 }
-queue.forEach((c,i)=>{let tile=el('div');tile.className='studyTile';tiles.push(tile);paint(i,false)});
-bar(['回到第一张',()=>review(3)],['返回',quit]).style.margin='12px';
-turn=n=>n?go(pos+n):tiles[pos].flip();
-d.onscroll=()=>{let anchor=headBox.getBoundingClientRect().bottom+65,idx=0,hi=tiles.length;
-while(idx<hi){let mid=(idx+hi)>>1;if(tiles[mid].getBoundingClientRect().top<=anchor)idx=mid+1;else hi=mid}
-pos=Math.max(0,idx-1);if(d.scrollTop>1&&d.scrollTop+d.clientHeight>=d.scrollHeight-2)pos=tiles.length-1;meter.value=pos+1;remember(queue[pos].id)};
-if(target)go(Math.max(0,queue.findIndex(c=>c.id===target)));else d.scrollTop=0
+const controls=bar(['‹ 上一张',()=>go(pos-1)],['下一张 ›',()=>go(pos+1)]);controls.classList.add('swipeNav');
+prevBtn=controls.firstChild;nextBtn=controls.lastChild;counter=el('strong','',controls);controls.insertBefore(counter,nextBtn);
+let start=null,suppress=false;
+stage.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('button,a,summary,input,textarea')){start=null;return}let t=e.touches[0];start={x:t.clientX,y:t.clientY};suppress=false},{passive:true});
+stage.addEventListener('touchcancel',()=>{start=null},{passive:true});
+stage.addEventListener('touchend',e=>{if(!start)return;let t=e.changedTouches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;start=null;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.35){suppress=true;if(e.cancelable)e.preventDefault();go(pos+(dx<0?1:-1));setTimeout(()=>suppress=false,400)}},{passive:false});
+stage.addEventListener('click',e=>{if(suppress){e.preventDefault();e.stopImmediatePropagation();suppress=false}},true);
+turn=n=>n?go(pos+n):tile.flip();
+go(target?Math.max(0,queue.findIndex(c=>c.id===target)):0);
 }
 window.addEventListener('keydown',e=>{if(!d.open||!turn||!['ArrowLeft','ArrowRight',' '].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();turn(e.key===' '?0:e.key==='ArrowLeft'?-1:1)},true);
 const enc=new TextEncoder(),dec=new TextDecoder(),u=n=>[n&255,n>>8&255],v=n=>[...u(n),...u(n>>>16)];
