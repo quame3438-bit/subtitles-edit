@@ -6200,6 +6200,7 @@ try{
  notice.textContent='已粘贴，请点击绑定 GPT 结果。';
 }catch(e){if(!raw.isConnected)return;raw.focus();notice.textContent='浏览器未允许读取剪贴板，请长按输入框选择粘贴。'}
 }],['绑定 GPT 结果',()=>{let o=parseBoth(raw.value);if(!o.roots||!o.sound)throw Error('请使用上方解析按钮生成完整结果');for(let k in inputs)if(typeof o[k]==='string')inputs[k].value=c[k]=o[k];raw.value='';fitAll();notice.scrollIntoView({block:'center'});dirty=true;notice.textContent='已绑定，请核对下方内容并保存卡片。'}]);
+raw.parentNode.insertBefore(resultActions,raw);
 resultActions.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px';for(const b of resultActions.children){b.style.width='100%';b.style.minWidth='0';b.style.height='42px';b.style.padding='0 4px'}
 let notice=el("small");notice.setAttribute("role","status");for(let [k,s,n] of [['ipa','美式音标',1],['meaning','中文意思',1],['sound','① 谐音',2],['roots','② GPT 词根解释',7]])inputs[k]=field(k,s,n);
 let fold=el('details');el('summary','② GPT 词根解析',fold);fold.append(inputs.roots.parentNode);inputs.roots.previousSibling.textContent='';
