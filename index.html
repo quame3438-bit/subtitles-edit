@@ -6149,6 +6149,30 @@ window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry
 #deck .reviewPlayback .chunk-transport>div button{height:23px;font-size:14px}
 #deck .reviewPlaybackStatus{font-size:12px;color:#165951;padding-top:6px;overflow-wrap:anywhere}
 #deck .reviewPlaybackStatus[hidden]{display:none}
+/* 紧凑版卡片：以显示完整正面及底部控制区为优先。 */
+#deck.studyList{height:96vh;height:96dvh;max-height:96vh;max-height:96dvh}
+#deck .readerTop{padding:5px 10px}
+#deck .readerTop .bar button{min-height:34px;height:34px;padding:3px;font-size:13px}
+#deck .readerTop strong{font-size:15px}
+#deck .studyTile{margin:6px 10px 4px}
+#deck .tileCaption{font-size:11px;line-height:16px;padding:0 3px 3px}
+#deck .studyTile article.front{width:min(100%,var(--review-image-size,46vh));aspect-ratio:1;max-width:100%;height:auto;min-height:0}
+#deck .reviewBottom{padding:0 0 5px}
+#deck .reviewBottom .cardSeek{padding:2px 12px 1px;line-height:1.2}
+#deck .cardSeek input[type=range]{height:22px;margin:0}
+#deck .seekEnds{font-size:11px}
+#deck .reviewBottom .swipeNav{padding:4px 10px;gap:5px}
+#deck .reviewBottom .swipeNav button{min-height:36px;height:36px;padding:2px;font-size:13px}
+#deck .swipeNav strong{min-width:44px;font-size:13px}
+#deck .reviewPlayback{margin:4px 10px 0;padding:5px 0 0}
+#deck .reviewPlayback .chunk-speed{gap:6px}
+#deck .reviewPlayback .speed-preset{grid-template-columns:minmax(0,1fr) 30px;gap:3px}
+#deck .reviewPlayback .speed-preset-value{height:38px;font-size:15px}
+#deck .reviewPlayback .speed-preset-steps{gap:2px}
+#deck .reviewPlayback .speed-preset-steps button{height:18px;font-size:13px;line-height:1}
+#deck .reviewPlayback .chunk-transport{margin-top:5px;gap:3px}
+#deck .reviewPlayback .chunk-transport>button{height:38px;font-size:clamp(10px,3vw,14px)}
+#deck .reviewPlayback .chunk-transport>div button{height:18px;font-size:13px;line-height:1}
 </style>
 <dialog id="deck"></dialog>
 <script>
@@ -6307,7 +6331,7 @@ const tiles=[];
 const stage=el('div');stage.className='swipeStage';
 const tile=el('div','',stage);tile.className='studyTile';
 let counter,prevBtn,nextBtn;
-let playbackCard=null, playbackUsed=false, playbackMessage='';
+let playbackCard=null, playbackUsed=false, playbackMessage='',reviewOriginalMode=null;
 function stopCardPlayback(){
  if(playbackUsed){cancelSentencePlay();cancelSegmentPlay();stopLearning();if(playerReady)pause()}
  playbackCard=null;playbackUsed=false;playbackMessage='';
@@ -6322,16 +6346,15 @@ function bindCardPlayback(){
  if(index<0){playbackMessage='找不到对应原句，请导入原字幕';return false}
  cancelSentencePlay();cancelSegmentPlay();stopLearning();pause();
  current=index;updateTop();
- // 保留原语块逻辑；优先选中含卡片单词的已绑定语块。
- const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
- const word=norm(c.word), parts=subs[index]?._learning?.chunks||[];
+ // 学习卡片始终按原字幕整句播放，不自动选中单词所在语块。
  learningSelected.clear();learningIndex=-1;
- if(word){const found=parts.findIndex(p=>(' '+norm(p.en)+' ').includes(' '+word+' '));if(found>=0){learningSelected.add(found);learningIndex=found}}
+ if(reviewOriginalMode===null)reviewOriginalMode=$('#sentenceAutoMode').value;
+ enforceSingleSentenceMode();selectPlaybackRate(chunkRate);
  cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;
  renderSentenceCuts();renderLearning(true);syncTimeEditor(true);
  playbackCard=c.id;playbackUsed=true;playbackMessage='';return true;
 }
-function go(i){stopCardPlayback();i=Math.min(queue.length-1,Math.max(0,i));menu.hidden=true;pos=i;tiles.length=0;tiles[i]=tile;paint(i,false);meter.value=i+1;seek.value=i+1;seekLabel.textContent='第 '+(i+1)+' / '+queue.length+' 张';counter.textContent=(i+1)+' / '+queue.length;prevBtn.disabled=i===0;nextBtn.disabled=i===queue.length-1;remember(queue[i].id);syncCardPlayback();d.scrollTop=0}
+function go(i){stopCardPlayback();i=Math.min(queue.length-1,Math.max(0,i));menu.hidden=true;pos=i;tiles.length=0;tiles[i]=tile;paint(i,false);meter.value=i+1;seek.value=i+1;seekLabel.textContent='第 '+(i+1)+' / '+queue.length+' 张';counter.textContent=(i+1)+' / '+queue.length;prevBtn.disabled=i===0;nextBtn.disabled=i===queue.length-1;remember(queue[i].id);syncCardPlayback();fitReviewFront();d.scrollTop=0}
 function paint(i,back){
  let c=queue[i],tile=tiles[i];tile.replaceChildren();
  let cap=el('div','',tile);cap.className='tileCaption';el('span',(i+1)+' / '+queue.length+' · '+(c.grade||'未学'),cap);el('span',back?'轻触回到正面':'轻触翻面',cap);
@@ -6389,7 +6412,7 @@ function syncCardPlayback(){
   if(button.textContent!==label)button.textContent=label;
   const pressed=source.getAttribute('aria-pressed');if(pressed!==null&&button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
  }
- const text=playbackMessage||(playbackUsed?document.getElementById('chunkStatus').textContent:'');
+ const text=playbackMessage;
  if(playingStatus.textContent!==text)playingStatus.textContent=text;
  playingStatus.hidden=!text;
 }
@@ -6398,7 +6421,19 @@ const observer=new MutationObserver(syncCardPlayback);
 observer.observe(originalSpeed,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-pressed']});
 observer.observe(originalTransport,{subtree:true,childList:true,characterData:true});
 observer.observe(document.getElementById('chunkStatus'),{subtree:true,childList:true,characterData:true});
-reviewPlaybackCleanup=()=>{observer.disconnect();stopCardPlayback()};
+// 根据实际可用高度缩放正面图片，保留正方形和完整图像。
+function fitReviewFront(){
+ if(!d.open||!d.classList.contains('studyList'))return;
+ const cap=tile.querySelector('.tileCaption');
+ const used=headBox.offsetHeight+sliderBox.offsetHeight+controls.offsetHeight+footer.offsetHeight+20+(cap?.offsetHeight||24);
+ const size=Math.max(100,Math.floor(d.clientHeight-used));
+ d.style.setProperty('--review-image-size',size+'px');
+}
+const resizeReview=typeof ResizeObserver!=='undefined'?new ResizeObserver(fitReviewFront):null;
+for(const node of [d,headBox,sliderBox,controls,footer])resizeReview?.observe(node);
+window.addEventListener('resize',fitReviewFront);
+reviewPlaybackCleanup=()=>{observer.disconnect();resizeReview?.disconnect();window.removeEventListener('resize',fitReviewFront);stopCardPlayback();d.style.removeProperty('--review-image-size');if(reviewOriginalMode!==null){const mode=$('#sentenceAutoMode');mode.value=reviewOriginalMode;mode.dispatchEvent(new Event('change'));reviewOriginalMode=null}};
+requestAnimationFrame(fitReviewFront);
 syncCardPlayback();
 let start=null,suppress=false;
 stage.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('button,a,summary,input,textarea')){start=null;return}let t=e.touches[0];start={x:t.clientX,y:t.clientY};suppress=false},{passive:true});
