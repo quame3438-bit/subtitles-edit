@@ -6099,6 +6099,8 @@ window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry
 #deck .bar{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0;align-items:center}
 #deck button,#deck a{flex:1 1 auto;width:auto;min-width:0;height:auto;padding:10px 9px;background:#e1eeeb;color:#165951;font:600 14px system-ui;text-decoration:none;text-align:center;border:none;border-radius:10px;overflow-wrap:anywhere;touch-action:manipulation}
 #deck button:first-child{background:#11695f;color:white}
+#deck .bar.cardEditThree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#deck .bar.cardEditThree>button,#deck .bar.cardEditThree>a{background:#e1eeeb;color:#165951;height:56px;min-height:56px;padding:4px 3px;font-size:clamp(11px,3.5vw,14px);margin:0;white-space:normal}
 #deck input,#deck textarea{display:block;font:16px/1.45 system-ui;box-sizing:border-box;width:100%;padding:9px;border:1px solid #ccdcd8;border-radius:9px;background:white;color:#163433;margin:4px 0 10px;height:auto}
 #deck article{background:white;padding:16px;border-radius:16px;box-shadow:0 3px 16px #17332c0c;white-space:pre-wrap;overflow-wrap:anywhere;min-height:225px;touch-action:pan-y}
 #deck img{width:100%;max-height:47vh;object-fit:contain;border-radius:12px;display:block}
@@ -6227,7 +6229,9 @@ zone.hidden=false;zone.style.display='block';zone.focus();hint.textContent='请�
 }]);
 let hint=el('small');hint.setAttribute('role','status');
 let zone=el('textarea');zone.receive=receive;zone.hidden=true;zone.style.setProperty('display','none');zone.rows=2;zone.placeholder='在这里长按 → 粘贴图片';zone.oninput=()=>{zone.value='';hint.textContent='收到的是文字或链接，请复制图片本身，或从相册选取。'};
+if(k==='pic')frontImage={pic,file,links,hint,zone};
 return receive}
+let frontImage;
 el('h3','卡片正面');pasteImage=imageEditor('pic');
 let prompts=bar();for(let [s,p] of [['GPT 生成图片','直接生成一幅无文字、无字母、无水印的正方形趣味记忆插画，用夸张动作突出语境中的词义。'],['GPT 词根＋趣味讲解','请分别输出两个独立的代码框，不加框外文字。第一个 json 框仅输出一个合法JSON对象，使用英文半角双引号作为JSON定界符，键为ipa(美式音标)、meaning(语境中文义)、sound(中文谐音和趣味联想，注明仅助记)、roots(用中文详细讲真实词源演变、词根词缀、同根词及记忆方法，区分历史与联想，不确定不编造，短语或句子解释重点词及搭配，用转义换行)。第二个 text 代码框首行 [FUN]，末行 [/FUN]。框内用中文写趣味标题、词性和美式音标、夸张有趣的场景对白及翻译、趣味谐音（注明助记）、三组双语场景例句、近义词一句话区别和记忆提示。视频链接由网页提供。']]){let a=el('a',s,prompts);a.href='https://chatgpt.com/';a.target='_blank';a.rel='noopener';a.onclick=e=>{if(!c.word?.trim()){e.preventDefault();return alert('先填写单词')}let prompt=p+' 目标：'+c.word+' 原句仅供参考：'+(c.example||'');if(s==='GPT 生成图片'){if(c.meaning?.trim())prompt+='\n中文意思：'+c.meaning.trim();if(c.sound?.trim())prompt+='\n谐音及趣味联想：'+c.sound.trim()+'\n请优先根据上述谐音及趣味联想设计画面，将谐音对应的事物与单词词义融合在同一个场景中，突出夸张、有趣、容易记忆的视觉效果。'}a.href='https://chatgpt.com/?q='+encodeURIComponent(prompt)}}
 el('small','一次提问，分两框输出。整段复制后绑定，或把第一框粘到这里、第二框粘到下方趣味讲解。');
@@ -6243,7 +6247,14 @@ try{
 }catch(e){if(!raw.isConnected)return;raw.focus();notice.textContent='浏览器未允许读取剪贴板，请长按输入框选择粘贴。'}
 }],['绑定 GPT 结果',()=>{let o=parseBoth(raw.value);if(!o.roots||!o.sound)throw Error('请使用上方解析按钮生成完整结果');for(let k in inputs)if(typeof o[k]==='string')inputs[k].value=c[k]=o[k];raw.value='';fitAll();notice.scrollIntoView({block:'center'});dirty=true;notice.textContent='已绑定，请核对下方内容并保存卡片。'}]);
 raw.parentNode.insertBefore(resultActions,raw);
-resultActions.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px';for(const b of resultActions.children){b.style.width='100%';b.style.minWidth='0';b.style.height='42px';b.style.padding='0 4px'}
+const [imagePrompt,rootPrompt]=Array.from(prompts.children);
+const [removeImage,pasteImageButton]=Array.from(frontImage.links.children);
+resultActions.prepend(rootPrompt);
+frontImage.links.replaceChildren(imagePrompt,pasteImageButton,removeImage);
+for(const group of [resultActions,frontImage.links])group.classList.add('cardEditThree');
+prompts.remove();
+raw.after(frontImage.links,frontImage.pic,frontImage.hint,frontImage.zone);
+
 let notice=el("small");notice.setAttribute("role","status");for(let [k,s,n] of [['ipa','美式音标',1],['meaning','中文意思',1],['sound','① 谐音',2],['roots','② GPT 词根解释',7]])inputs[k]=field(k,s,n);
 let fold=el('details');el('summary','② GPT 词根解析',fold);fold.append(inputs.roots.parentNode);inputs.roots.previousSibling.textContent='';
 fold.ontoggle=()=>{if(fold.open)fitBox(inputs.roots)};
