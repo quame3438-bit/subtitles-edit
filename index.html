@@ -226,6 +226,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </style>
 <script src="https://www.youtube.com/iframe_api"></script>
 <style>.backup-four>button,.backup-four>.filebtn{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;height:30px;min-height:0;padding:0 2px;margin:0;font-size:12px;line-height:1;white-space:nowrap;border-radius:7px}.backup-four + #subStatus{margin-top:3px;font-size:11px}</style>
+<style>#deck .cardEditTop{position:sticky;top:0;z-index:20;background:#f5f9f8;padding:6px 0;margin-top:0}#deck .cardEditTop>button{height:46px;min-height:46px;background:#e1eeeb;color:#165951}</style>
 </head>
 <body>
 <div class="wrap">
@@ -6216,7 +6217,7 @@ function findCards(cards,q){let term=normalizeTerm(q);return cards.filter(c=>['w
 const last=()=>{try{return localStorage.getItem('deckLast')}catch{}},remember=id=>{try{localStorage.setItem('deckLast',id)}catch{}};
 function edit(src){
 clear();let c={...src},busy=false;
-bar(['返回卡片库',()=>{if(!dirty||confirm('放弃修改？'))home()}],['关闭',quit]);
+const editTop=bar(['返回卡片库',()=>{if(!dirty||confirm('放弃修改？'))home()}],['保存卡片',async()=>{if(busy)throw Error('图片处理中');if(!c.word?.trim())throw Error('请输入单词');c.word=c.word.trim();if(!c.id&&all.some(x=>x.word===c.word)&&!confirm('已有同名卡片，另存一张？'))return;c.id ||= key();await commit(all.some(x=>x.id===c.id)?all.map(x=>x.id===c.id?c:x):[...all,c]);query='';home()}],['关闭',quit]);editTop.classList.add('cardEditThree','cardEditTop');
 function field(k,label,rows=1){let l=el('label',label),t=el('textarea','',l);t.rows=rows;t.value=c[k]||'';t.oninput=()=>{dirty=true;c[k]=t.value};return t}
 let word=field('word','单词 / 词组'),ex=field('example','原文例句 · 中英对照',3);
 function imageEditor(k){
@@ -6258,8 +6259,8 @@ raw.after(frontImage.links,frontImage.pic,frontImage.hint,frontImage.zone);
 let notice=el("small");notice.setAttribute("role","status");for(let [k,s,n] of [['ipa','美式音标',1],['meaning','中文意思',1],['sound','① 谐音',2],['roots','② GPT 词根解释',7]])inputs[k]=field(k,s,n);
 let fold=el('details');el('summary','② GPT 词根解析',fold);fold.append(inputs.roots.parentNode);inputs.roots.previousSibling.textContent='';
 fold.ontoggle=()=>{if(fold.open)fitBox(inputs.roots)};
-inputs.fun=field('fun','③ 趣味讲解 · 可粘贴文字或图片',4);
-inputs.fun.receive=imageEditor('funPic');
+inputs.fun=field('fun','③ 趣味讲解 · 可粘贴文字',4);
+// Existing back images remain stored; redundant bottom image controls are omitted.
 inputs.fun.addEventListener('input',()=>{let t=unwrapFun(inputs.fun.value);if(t!=null)c.fun=inputs.fun.value=t});
 const boxes=[word,ex,raw,...Object.values(inputs)];
 function fitBox(t){
@@ -6283,7 +6284,7 @@ if(window.ResizeObserver){
  });
  watcher.observe(word);
 }
-bar(['保存卡片',async()=>{if(busy)throw Error('图片处理中');if(!c.word?.trim())throw Error('请输入单词');c.word=c.word.trim();if(!c.id&&all.some(x=>x.word===c.word)&&!confirm('已有同名卡片，另存一张？'))return;c.id ||= key();await commit(all.some(x=>x.id===c.id)?all.map(x=>x.id===c.id?c:x):[...all,c]);query='';home()}])
+
 }
 d.addEventListener('paste',e=>{
 if(!pasteImage||!e.clipboardData)return;
