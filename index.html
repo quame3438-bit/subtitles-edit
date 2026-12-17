@@ -6192,7 +6192,7 @@ all=await new Promise((ok,no)=>{let r=db.transaction('cards').objectStore('cards
 }
 window.openDeck=(c,study=false)=>safe(async()=>{
 await loadCards();
-if(playerReady)pause();d.showModal();study?review(3):c?edit(c):home()
+if(playerReady)pause();d.showModal();study?(reviewCue=subs[current],reviewScope="sentence",review(3)):c?edit(c):home()
 })();
 let query="",returnScroll=0;
 function home(restore=false){
@@ -6327,9 +6327,15 @@ if(!['sound','roots'].every(k=>typeof obj?.[k]==='string'&&obj[k].trim()))bad();
 return obj
 }
 let savingGrade=false;
+let reviewCue=null,reviewScope="all";
+function sentenceCards(){
+ const words=t=>(String(t||"").toLowerCase().match(/[a-z0-9]+(?:['’-][a-z0-9]+)*/g)||[]).join(" ").replaceAll("’", "'");
+ const text=" "+words(reviewCue?.text)+" ";
+ return all.map(c=>({c,i:words(c.word)?text.indexOf(" "+words(c.word)+" "):-1})).filter(x=>x.i>=0).sort((a,b)=>a.i-b.i).map(x=>x.c);
+}
 function review(mode){
 let target=mode===0?last():null;
-let next=all.filter(x=>mode!==2||x.grade==='不认识');
+let next=(reviewScope==="sentence"?sentenceCards():all).filter(x=>mode!==2||x.grade==='不认识');
 if(mode===2&&!next.length)return alert('还没有标记为不认识的卡片');
 if(mode===1)for(let i=next.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[next[i],next[j]]=[next[j],next[i]]}
 clear();queue=next;pos=0;d.classList.add('studyList');
@@ -6338,7 +6344,8 @@ let nav=bar(['返回',quit],['选项',()=>{menu.hidden=!menu.hidden}]);headBox.a
 let total=el('strong','总单词数 '+all.length,nav);nav.insertBefore(total,nav.children[1]);
 let meter=el('progress','',headBox);meter.max=queue.length||1;meter.value=queue.length?1:0;
 let menu=bar(['从头复习',()=>review(3)],['继续复习',()=>review(0)],['随机复习',()=>review(1)],['只看不认识',()=>review(2)]);menu.className='optionsGrid';menu.hidden=true;headBox.append(menu);
-if(!queue.length){el('p','还没有卡片，请返回「制作卡片」新增或导入。').style.padding='18px';return}
+const scopeBar=bar(['本句卡片 ('+sentenceCards().length+')',()=>{reviewScope='sentence';review(3)}],['全部卡片 ('+all.length+')',()=>{reviewScope='all';review(3)}]);scopeBar.style.cssText='grid-template-columns:1fr 1fr;gap:6px;margin-top:6px';Array.from(scopeBar.children).forEach((b,i)=>{b.style.cssText='min-height:30px;height:30px;padding:2px;background:#e1eeeb;color:#165951';b.setAttribute('aria-pressed',String(i===(reviewScope==='sentence'?0:1)));if(b.getAttribute('aria-pressed')==='true')b.style.boxShadow='inset 0 0 0 2px #639b93'});headBox.append(scopeBar);
+if(!queue.length){el('p',reviewScope==='sentence'?'本句暂无学习卡片，可切换全部卡片。':'还没有卡片，请返回「制作卡片」新增或导入。').style.padding='18px';return}
 const tiles=[];
 const stage=el('div');stage.className='swipeStage';
 const tile=el('div','',stage);tile.className='studyTile';
@@ -6392,7 +6399,7 @@ if(back){tile.append(bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.
 }
 const sliderBox=el('div');sliderBox.className='cardSeek';const seekLabel=el('strong','',sliderBox);const seek=el('input','',sliderBox);seek.type='range';seek.min=1;seek.max=queue.length;seek.step=1;seek.value=1;seek.disabled=queue.length<2;seek.setAttribute('aria-label','拖动选择卡片');const ends=el('div','',sliderBox);ends.className='seekEnds';el('span','1',ends);el('span',String(queue.length),ends);seek.oninput=()=>go(Number(seek.value)-1);
 const listPanel=el('div');listPanel.hidden=true;listPanel.style.cssText='padding:8px;max-height:45vh;overflow:auto;background:#fff;border-radius:12px';
-function showWordList(){listPanel.hidden=!listPanel.hidden;if(listPanel.hidden)return;listPanel.replaceChildren();el('strong','全部单词 · '+all.length,listPanel);all.forEach((c,j)=>{let b=el('button',(j+1)+'. '+c.word,listPanel);b.type='button';b.style.cssText='display:block;width:100%;text-align:left;margin:4px 0;background:#eee;color:#222';b.onclick=()=>{let k=queue.findIndex(x=>x.id===c.id);if(k<0){queue=all.slice();seek.max=queue.length;seek.disabled=queue.length<2;meter.max=queue.length;ends.lastChild.textContent=queue.length;k=j}listPanel.hidden=true;go(k)}});listPanel.scrollIntoView({block:'nearest'})}
+function showWordList(){listPanel.hidden=!listPanel.hidden;if(listPanel.hidden)return;listPanel.replaceChildren();el('strong',(reviewScope==='sentence'?'本句单词 · ':'全部单词 · ')+queue.length,listPanel);queue.forEach((c,j)=>{let b=el('button',(j+1)+'. '+c.word,listPanel);b.type='button';b.style.cssText='display:block;width:100%;text-align:left;margin:4px 0;background:#eee;color:#222';b.onclick=()=>{let k=queue.findIndex(x=>x.id===c.id);if(k<0){queue=all.slice();seek.max=queue.length;seek.disabled=queue.length<2;meter.max=queue.length;ends.lastChild.textContent=queue.length;k=j}listPanel.hidden=true;go(k)}});listPanel.scrollIntoView({block:'nearest'})}
 const controls=bar(['‹ 上一张',()=>go(pos-1)],['下一张 ›',()=>go(pos+1)]);controls.classList.add('swipeNav');
 prevBtn=controls.firstChild;nextBtn=controls.lastChild;counter=el('strong','',controls);controls.insertBefore(counter,nextBtn);const listBtn=el('button','☷ 列表',controls);listBtn.type='button';listBtn.onclick=showWordList;controls.after(listPanel);
 // 只复制控制界面，所有行为由原语块按钮的处理函数执行。
