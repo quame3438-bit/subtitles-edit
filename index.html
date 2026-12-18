@@ -6576,20 +6576,47 @@ bindCardImport(zipInput,true,true);
 #picRoom button,#picRoom select{font:600 14px system-ui;flex:1 1 auto;min-height:39px;height:auto;width:auto;margin:0;color:#204963;background:white;border:1px solid #d2e1eb;border-radius:12px;padding:7px;touch-action:manipulation;box-shadow:none}
 #picRoom button[aria-pressed=true],#picRoom .prime{background:#d1f4eb;color:#075c52;border-color:#62bcac}
 #picRoom button:disabled{opacity:.45}
-#picGrid{display:grid;gap:7px;margin:auto}
+#picRoom{overflow-anchor:none}
+#picGrid{display:grid;gap:7px;margin:auto;box-sizing:border-box;width:min(100%,52vh);width:min(100%,52svh,max(160px,100svh - 340px));aspect-ratio:1;align-content:center;grid-auto-rows:max-content;min-height:0;background:#e9eef3;border-radius:14px}
+#picRoom #picGrid button{box-sizing:border-box;aspect-ratio:1;min-height:0;height:auto}
+#picGrid:empty:before{content:"本句暂无配图";grid-column:1/-1;text-align:center;color:#667c90}
+#picText:not(:empty){display:grid;gap:4px;max-height:20vh;overflow:auto;margin:8px 0;overscroll-behavior:contain}
+#picRoom #picText button{display:flex;align-items:center;gap:8px;text-align:left;font-weight:500;white-space:pre-line;overflow-wrap:anywhere}
+#picText button:before{content:attr(data-no);color:#537183}
+#picRoom #picText button.hot{background:#d1f4eb;border-color:#62bcac}
 #picGrid button{display:block;width:100%;min-width:0;padding:0;overflow:hidden;border:3px solid transparent;align-self:start}
 #picGrid button.hot{border-color:#00ad89;box-shadow:0 0 0 2px #76e9ce}
 #picGrid span{display:block;padding:4px;white-space:normal;overflow-wrap:anywhere}
 #picGrid svg{display:block;width:100%;aspect-ratio:1}
 #picRoom small{display:block;color:#4f6a7c;text-align:center}
+
+#picSeekRow{display:flex;align-items:center;gap:6px;height:24px;margin:-5px 4px 1px}
+#picRoom #picSeek{flex:1;min-width:0;width:0;height:24px;min-height:0;box-sizing:border-box;margin:0;padding:0;border:0;appearance:none;-webkit-appearance:none;background:transparent;touch-action:none;cursor:pointer}
+#picSeek::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,#128578 var(--pct),#ccdce4 var(--pct))}
+#picSeek::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;height:15px;width:15px;margin-top:-5.5px;border:1px solid white;border-radius:50%;background:#128578}
+#picSeek::-moz-range-track{height:4px;background:#ccdce4}
+#picSeek::-moz-range-progress{height:4px;background:#128578}
+#picSeek::-moz-range-thumb{background:#128578;border:1px solid white;border-radius:50%}
+#picSeekNo{font:600 12px system-ui;font-variant-numeric:tabular-nums;color:#126d66;min-width:6ch;text-align:right}
+#picBar{display:grid;gap:7px;background:white;padding:8px;border-radius:15px}
+#picBar .chunk-speed,#picBar .chunk-transport,#picBar .speed-preset,#picBar .speed-preset-steps,#picBar .chunk-transport>div{display:grid;gap:3px;margin:0;padding:0;min-width:0;height:auto}
+#picBar .chunk-speed{grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+#picBar .speed-preset{grid-template-columns:minmax(0,1fr) 33%;align-items:stretch}
+#picBar .chunk-transport{grid-template-columns:2fr .75fr 1fr 2fr 1fr .75fr 2fr}
+#picRoom #picBar button{border:0;background:#eee;color:#222;min-width:0;width:100%;padding:0;height:48px;min-height:0;border-radius:10px;font-size:clamp(13px,4vw,17px);font-weight:500;line-height:1;white-space:nowrap}
+#picRoom #picBar .speed-preset-value{font-weight:650}
+#picRoom #picBar button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #777}
+#picRoom #picBar button[data-speed-step],#picRoom #picBar .chunk-transport>div button{height:22.5px;border-radius:6px;font-size:16px}
+#picRoom #picBar button:active{background:#c8dedc}
 </style>
 <div hidden id="picRoom" role="dialog" aria-label="看图说话"><section>
 <div class="pr"><strong style="flex:1">看图说话</strong><b id="picNum"></b><button style="flex:none" id="picClose">返回</button></div>
 <div class="pr" id="picModes"><button>理解</button><button>精听</button><button>看图复述</button></div>
 <div id="picGrid"></div>
 <div class="pr"><button id="picEn">显示英文</button><button id="picZh">显示中文</button><button id="picFirst">从头复习</button></div>
-<div class="pr"><button id="picPrev">上一句</button><button class="prime" id="picPlay">整句播放</button><button id="picPause">暂停 / 继续</button><button id="picNext">下一句</button></div>
-<div class="pr"><select id="picRate" aria-label="语速"></select><select id="picTimes" aria-label="播放次数"></select><select id="picGap" aria-label="间隔"></select></div>
+<div id="picSeekRow"><input id="picSeek" type="range" min="1" max="10" step="1" value="1" aria-label="拖动切换句子"><output id="picSeekNo" for="picSeek"></output></div>
+<div id="picBar"></div><div id="picText"></div>
+<div class="pr"><select id="picTimes" aria-label="播放次数"></select><select id="picGap" aria-label="间隔"></select></div>
 <small id="picTip"></small>
 <div class="pr"><button id="picImport">导入看图说话 ZIP</button><button id="picExport">导出图片包</button><input type="file" hidden id="picFile" accept=".zip,application/zip"></div>
 <small id="picMsg" role="status"></small>
@@ -6607,7 +6634,7 @@ function row(){
  const matches=pack.rows.filter(r=>key(r.parts)===key(parts));
  return matches.find(r=>r.n===current+1)||(matches.length===1?matches[0]:null)
 }
-function mark(i){[...grid.children].forEach((b,j)=>b.classList.toggle('hot',j===i))}
+function mark(i){for(const group of [grid,el('Text')])[...group.children].forEach((b,j)=>b.classList.toggle('hot',j===i))}
 function halt(){if(!owned)return;stopLearning();cancelSentencePlay();if(playerReady)pause();deselectLearning();owned=false}
 function ready(){if(!subs.length||!playerReady){msg('看图预览中。请返回加载原视频和对应字幕后再听原声。');return false}return true}
 function speak(i=-1){
@@ -6618,41 +6645,85 @@ function speak(i=-1){
 }
 function draw(){
  const r=row(),n=subs.length?current:preview,total=subs.length||pack.rows.length;last=n;
+ if(!dragging)syncSeek(n,total);
  el('Num').textContent='第 '+(n+1)+' / '+total+' 句';
  el('Prev').disabled=n<=0;el('Next').disabled=n>=total-1;
  el('En').textContent=(en?'隐藏':'显示')+'英文';el('Zh').textContent=(zh?'隐藏':'显示')+'中文';
  [...el('Modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',mode===i));
- grid.replaceChildren();el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
+ grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图听语块，再点同一格回到整句 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
  if(!r)return;
  let count=r.cells.length,cols=count===1?1:count<=4?2:3;
- grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';grid.style.maxWidth='min(100%,'+(count===1?44:count===2?80:count<=4?49:count<=6?72:50)+'dvh)';
- r.cells.forEach(([page,x,y,w,h],i)=>{
+ grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))'; r.cells.forEach(([page,x,y,w,h],i)=>{
  const b=document.createElement('button'),ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg'),im=document.createElementNS(ns,'image');
  v.setAttribute('viewBox',[x,y,w,h].join(' '));v.setAttribute('preserveAspectRatio','xMidYMid slice');v.style.overflow='hidden';
  im.setAttribute('width',1254);im.setAttribute('height',1254);im.setAttribute('href',pack.pages[page]);v.append(im);b.append(v);
  b.setAttribute('aria-label','播放语块 '+(i+1));
  const p=subs[current]?._learning?.chunks?.[i]||r.parts[i];
- for(const t of [en&&p.en,zh&&p.zh])if(t){const s=document.createElement('span');s.textContent=t;b.append(s)}
- b.onclick=()=>speak(i);grid.append(b)
+ if(en||zh){const line=document.createElement('button');line.dataset.no=i+1;line.textContent=[en&&p.en,zh&&p.zh].filter(Boolean).join('\n');line.onclick=()=>b.click();el('Text').append(line)}
+ b.onclick=()=>{if(selected===i){halt();selected=-1;mark(-1);msg('已切回整句');return} speak(i)};grid.append(b)
  });mark(selected)
 }
+const seekBar=el('Seek');let dragging=false;
+function syncSeek(n,total){
+ seekBar.max=total;seekBar.disabled=total<2;seekBar.value=n+1;
+ seekBar.style.setProperty('--pct',(100*n/Math.max(1,total-1))+'%');
+ el('SeekNo').textContent='第'+(n+1)+'句';
+ seekBar.setAttribute('aria-valuetext','第 '+(n+1)+' 句，共 '+total+' 句');
+}
+seekBar.oninput=()=>{dragging=true;syncSeek(+seekBar.value-1,+seekBar.max)};
+seekBar.onchange=()=>{dragging=false;const n=+seekBar.value-1;if(n!==last)go(n);else draw()};
+seekBar.onpointercancel=seekBar.onblur=()=>{if(dragging){dragging=false;draw()}};
+seekBar.onpointerup=()=>requestAnimationFrame(()=>{if(dragging)seekBar.onchange()});
 function go(n){
  halt();selected=-1;msg('');
  if(subs.length){if(playerReady){stopLearning();cancelSentencePlay();pause()}current=n;if(playerReady){sentenceCaptionLocked=true;lockedSentenceIndex=n;seekKeepingSentence(subs[n].start,n)}updateTop();renderLearning(true)}else preview=n;
- draw();room.scrollTop=0;if(mode!==2&&playerReady&&subs.length)speak()
+ draw();if(mode!==2&&playerReady&&subs.length)speak()
 }
-el('First').onclick=()=>go(0);el('Prev').onclick=()=>go(last-1);el('Next').onclick=()=>go(last+1);
-el('Play').onclick=()=>speak();el('Pause').onclick=e=>{if(!ready())return;if(!owned)return speak();toggleLearning(e)};
+
+
 for(const [i,b] of [...el('Modes').children].entries())b.onclick=()=>{mode=i;en=zh=i===0;if(i===2)halt();draw()};
 el('En').onclick=()=>{en=!en;draw()};el('Zh').onclick=()=>{zh=!zh;draw()};
+const speedSources=[];
+for(const selector of ['.chunk-speed','.chunk-transport']){
+ const origin=document.querySelector('#chunkCard '+selector),copy=origin.cloneNode(true);
+ copy.removeAttribute('id');copy.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
+ const sources=origin.querySelectorAll('button');
+ copy.querySelectorAll('button').forEach((button,i)=>{
+  const source=sources[i],name=source.id.slice(5);
+  button.type='button';
+  if(name)button.id='pic'+name;
+  if(name==='Prev'||name==='Next')return;
+  if(selector==='.chunk-speed'){
+   speedSources.push([button,source]);button.onclick=()=>{source.click();syncBar()};return
+  }
+  if(name==='Play'){
+   button.onclick=e=>{if(!ready())return;if(!owned){speak(selected);return}toggleLearning(e)};return
+  }
+  button.onclick=()=>{if(!subs.length){msg('请先导入字幕');return}
+   if((name==='Rewind'||name==='Forward')&&!ready())return;
+   source.click()
+  }
+ });
+ el('Bar').append(copy)
+}
+el('First').onclick=()=>go(0);el('Prev').onclick=()=>go(last-1);el('Next').onclick=()=>go(last+1);
+function syncBar(){
+ for(const [b,o] of speedSources){
+  if(b.textContent!==o.textContent)b.textContent=o.textContent;
+  if(o.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',o.getAttribute('aria-pressed'))
+ }
+ const label=document.getElementById('chunkPlay').textContent;
+ const txt=owned&&label.includes('暂停')?'暂停':owned&&label.includes('继续')?'继续':'播放';
+ if(el('Play').textContent!==txt)el('Play').textContent=txt
+}
+setInterval(()=>{if(!room.hidden)syncBar()},100);
 for(const [name,id] of [['Times','sentencePlayTimes'],['Gap','sentenceAutoInterval']]){
  const a=el(name),b=document.getElementById(id);a.onchange=()=>{b.value=a.value;b.dispatchEvent(new Event('change'))};
  a.sync=()=>{a.replaceChildren(...[...b.options].map(o=>new Option(name==='Times'?(o.value==='infinite'?'无限循环':o.value+' 遍'):'间隔 '+o.text,o.value)));a.value=b.value}
 }
-el('Rate').onchange=()=>{chunkRate=Number(el('Rate').value);saveChunkSpeed();renderChunkSpeed();if(playerReady){selectPlaybackRate(chunkRate);applyChunkSpeed()}};
 el('Open').onclick=()=>{
  oldOverflow=document.body.style.overflow;document.body.style.overflow='hidden';oldMode=document.getElementById('sentenceAutoMode').value;
- el('Times').sync();el('Gap').sync();el('Rate').replaceChildren(...[...new Set([.2,.5,.6,.7,.8,.9,1,1.2,1.5,2,chunkRate])].sort((a,b)=>a-b).map(v=>new Option(v+'×',v)));el('Rate').value=chunkRate;
+ el('Times').sync();el('Gap').sync();syncBar();
  if(mode===2&&playerReady&&subs.length){stopLearning();cancelSentencePlay();pause()}room.hidden=false;selected=-1;draw();msg('已配图 '+pack.rows.length+' 条');room.scrollTop=0
 };
 el('Close').onclick=()=>{halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
