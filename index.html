@@ -2347,7 +2347,10 @@ function ensureNativePlayer(){
   nativePlayerAdapter={
     getCurrentTime:()=>Number(video.currentTime)||0,
     seekTo:t=>{video.currentTime=Math.max(0,Number(t)||0);},
-    playVideo:()=>{video.defaultPlaybackRate=currentPlaybackRate;video.playbackRate=currentPlaybackRate;video.play().catch(()=>{});},
+    playVideo:()=>{video.defaultPlaybackRate=currentPlaybackRate;video.playbackRate=currentPlaybackRate;video.play().catch(err=>{
+      if(err.name!=='AbortError' && player===nativePlayerAdapter && video.paused)
+        video.dispatchEvent(new CustomEvent('pictureplayerror',{detail:err.name}));
+    });},
     pauseVideo:()=>video.pause(),
     getPlayerState:()=>!video.paused&&!video.ended?playingState():2,
     getAvailablePlaybackRates:()=>Array.from({length:19},(_,i)=>(i+2)/10),
@@ -4273,6 +4276,13 @@ function playSelectedSentence(resetRunCount=true){
   $("#sentenceStatus").textContent=$("#sentenceAutoMode").value==="continuous"
     ? `▶️ 正在连续播放第${lockedSentenceIndex+1}句`
     : `🔒 已锁定第${lockedSentenceIndex+1}句 · 播放本句不会自动换句`;
+  if(player===nativePlayerAdapter && document.getElementById('picRoom')?.hidden===false){
+    sentenceStartTimer=null;
+    playSentenceMode=true;
+    play();
+    updatePlayCurrentButtonState();
+    return;
+  }
   sentenceStartTimer=setTimeout(function(){
     if(generation!==sentencePlaybackGeneration||$("#sentenceAutoMode").value!==mode)return;
     sentenceStartTimer=null;
@@ -5947,7 +5957,9 @@ function updateWordHighlight(){if(!playerReady)return;const list=document.getEle
 for(const [id,cls] of [['wordHideEn','hide-en'],['wordHideZh','hide-zh']]){const el=document.getElementById(id);el.onchange=()=>document.getElementById('chunkList').classList.toggle(cls,el.checked);}
 setInterval(updateWordHighlight,60);
 
-function startLearningPart(keep=false){const r=learningRun;if(!r)return;applyChunkSpeed();r.deadline=Date.now()+2000;if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);}
+function startLearningPart(keep=false){const r=learningRun;if(!r)return;applyChunkSpeed();r.deadline=Date.now()+2000;if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);
+ if(player===nativePlayerAdapter && document.getElementById('picRoom')?.hidden===false && !isPlaying())play();
+}
 function playLearning(){cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={cue:learningCue,parts,position:0,completed:0,repeats:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
 function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.pausedAt!==undefined)return true;if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&t<p.end-.02){r.deadline=0;if(!isPlaying())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02)return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
 function learningEnglish(cue){return cue.text.split('\n').filter(x=>/[a-z]/i.test(x)&&!/[\u3400-\u9fff]/.test(x)).join(' ').trim()||cue.text;}
@@ -6598,6 +6610,7 @@ bindCardImport(zipInput,true,true);
 #picSeek::-moz-range-progress{height:4px;background:#128578}
 #picSeek::-moz-range-thumb{background:#128578;border:1px solid white;border-radius:50%}
 #picSeekNo{font:600 12px system-ui;font-variant-numeric:tabular-nums;color:#126d66;min-width:6ch;text-align:right}
+#picNotice:not(:empty){position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#204963;color:white;width:max-content;max-width:90%;font-size:14px;padding:10px 14px;border-radius:12px;text-align:center;pointer-events:none;z-index:4}
 #picBar{display:grid;gap:7px;background:white;padding:8px;border-radius:15px}
 #picBar .chunk-speed,#picBar .chunk-transport,#picBar .speed-preset,#picBar .speed-preset-steps,#picBar .chunk-transport>div{display:grid;gap:3px;margin:0;padding:0;min-width:0;height:auto}
 #picBar .chunk-speed{grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
@@ -6615,7 +6628,7 @@ bindCardImport(zipInput,true,true);
 <div id="picGrid"></div>
 <div class="pr"><button id="picEn">显示英文</button><button id="picZh">显示中文</button><button id="picFirst">从头复习</button></div>
 <div id="picSeekRow"><input id="picSeek" type="range" min="1" max="10" step="1" value="1" aria-label="拖动切换句子"><output id="picSeekNo" for="picSeek"></output></div>
-<div id="picBar"></div><div id="picText"></div>
+<div id="picBar"></div><div id="picNotice" role="status"></div><div id="picText"></div>
 <div class="pr"><select id="picTimes" aria-label="播放次数"></select><select id="picGap" aria-label="间隔"></select></div>
 <small id="picTip"></small>
 <div class="pr"><button id="picImport">导入看图说话 ZIP</button><button id="picExport">导出图片包</button><input type="file" hidden id="picFile" accept=".zip,application/zip"></div>
@@ -6636,7 +6649,28 @@ function row(){
 }
 function mark(i){for(const group of [grid,el('Text')])[...group.children].forEach((b,j)=>b.classList.toggle('hot',j===i))}
 function halt(){if(!owned)return;stopLearning();cancelSentencePlay();if(playerReady)pause();deselectLearning();owned=false}
-function ready(){if(!subs.length||!playerReady){msg('看图预览中。请返回加载原视频和对应字幕后再听原声。');return false}return true}
+let noticeTimer;
+function notice(t){
+ clearTimeout(noticeTimer);el('Notice').textContent=t;
+ if(t)noticeTimer=setTimeout(()=>el('Notice').textContent='',4200);
+ return false
+}
+const media=document.getElementById('nativePlayer');
+media.addEventListener('pictureplayerror',e=>{
+ if(room.hidden||!owned)return;
+ halt();selected=-1;mark(-1);syncBar();
+ notice(e.detail==='NotAllowedError'?'浏览器阻止了播放，请再点一次播放。':'无法播放，请返回检查原视频或音频。')
+});
+function ready(){
+ if(!subs.length&&!playerReady)return notice('当前仅有图片，请返回加载原视频或音频，并导入字幕。');
+ if(!subs.length)return notice('请返回导入对应的字幕文件。');
+ if(!playerReady||!player)return notice('请返回加载原视频或音频，等待加载完成。');
+ if(player===nativePlayerAdapter){
+  if(media.error)return notice('媒体加载失败，请返回重新选择视频或音频。');
+  if(media.duration>0&&subs[current]?.start>=media.duration)return notice('本句超出媒体时长，请检查视频与字幕是否匹配。');
+ }
+ notice('');return true
+}
 function speak(i=-1){
  selected=i;mark(i);if(!ready())return;
  halt();owned=true;enforceSingleSentenceMode();deselectLearning();msg('');
@@ -6697,7 +6731,7 @@ for(const selector of ['.chunk-speed','.chunk-transport']){
    speedSources.push([button,source]);button.onclick=()=>{source.click();syncBar()};return
   }
   if(name==='Play'){
-   button.onclick=e=>{if(!ready())return;if(!owned){speak(selected);return}toggleLearning(e)};return
+   button.onclick=e=>{if(!ready())return;if(!owned){speak(selected);return}toggleLearning(e);syncBar()};return
   }
   button.onclick=()=>{if(!subs.length){msg('请先导入字幕');return}
    if((name==='Rewind'||name==='Forward')&&!ready())return;
@@ -6713,7 +6747,7 @@ function syncBar(){
   if(o.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',o.getAttribute('aria-pressed'))
  }
  const label=document.getElementById('chunkPlay').textContent;
- const txt=owned&&label.includes('暂停')?'暂停':owned&&label.includes('继续')?'继续':'播放';
+ const txt=owned&&(isPlaying()||label.includes('暂停'))?'暂停':owned&&label.includes('继续')?'继续':'播放';
  if(el('Play').textContent!==txt)el('Play').textContent=txt
 }
 setInterval(()=>{if(!room.hidden)syncBar()},100);
@@ -6726,7 +6760,7 @@ el('Open').onclick=()=>{
  el('Times').sync();el('Gap').sync();syncBar();
  if(mode===2&&playerReady&&subs.length){stopLearning();cancelSentencePlay();pause()}room.hidden=false;selected=-1;draw();msg('已配图 '+pack.rows.length+' 条');room.scrollTop=0
 };
-el('Close').onclick=()=>{halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
+el('Close').onclick=()=>{notice('');halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
 setInterval(()=>{if(room.hidden||!subs.length)return;if(last!==current){selected=-1;draw()}if(!playerReady||!isPlaying())return;
  const t=now(),parts=subs[current]?._learning?.chunks||[];let i=-1;
  parts.forEach((p,j)=>{if(t>=p.start&&t<p.end)i=j});mark(learningRun?learningIndex:i)
