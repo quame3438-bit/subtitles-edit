@@ -7062,6 +7062,15 @@ bindCardImport(zipInput,true,true);
 #picRoom #picBar button[data-speed-step],#picRoom #picBar .chunk-transport>div button{height:22.5px;border-radius:6px;font-size:16px}
 #picRoom #picBar button:active{background:#c8dedc}
 </style>
+<style>
+#picZoom{position:fixed;inset:0;margin:auto;padding:0;border:none;background:transparent;overflow:hidden;border-radius:16px;width:min(96vw,90vh,900px);width:min(96vw,90dvh,900px);max-width:none;max-height:none;aspect-ratio:1}
+#picZoom::backdrop{background:rgba(5,14,24,.87)}
+#picZoomClose{display:block;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:zoom-out;touch-action:manipulation}
+#picZoomClose svg{display:block;width:100%;height:100%;pointer-events:none}
+#picZoomClose::after{content:"×";position:absolute;top:9px;right:9px;color:white;background:#102032ac;width:40px;height:40px;border-radius:50%;font:30px/40px sans-serif}
+#picGrid button:has(svg){cursor:zoom-in}
+</style>
+<dialog id="picZoom" aria-label="图片大图"><button type="button" id="picZoomClose" aria-label="关闭大图"></button></dialog>
 <div hidden id="picRoom" role="dialog" aria-label="看图说话"><section>
 <div class="pr"><strong style="flex:1">看图说话</strong><b id="picNum"></b><button style="flex:none" id="picClose">返回</button></div>
 <div class="pr" id="picModes"><button>理解</button><button>精听</button><button>看图复述</button></div>
@@ -7084,6 +7093,19 @@ let mode=2,en=false,zh=false,preview=0,last=-1,selected=-1,oldMode,oldOverflow,o
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,''),key=parts=>parts.map(p=>norm(p.en)).join('|');
 const chosenPicture=new WeakMap();
 let wholePicture=false,alternative=null;
+const zoom=el('Zoom'),zoomClose=el('ZoomClose');
+function hideZoom(){
+ if(zoom.open)zoom.close();
+ zoomClose.replaceChildren()
+}
+zoom.onclick=hideZoom;
+zoom.oncancel=e=>{e.preventDefault();hideZoom()};
+function showZoom(svg){
+ const copy=svg.cloneNode(true);
+ copy.setAttribute('preserveAspectRatio','xMidYMid meet');
+ zoomClose.replaceChildren(copy);
+ zoom.showModal()
+}
 function row(){
  wholePicture=false;alternative=null;
  if(!subs.length)return pack.rows[preview];
@@ -7134,6 +7156,7 @@ function speak(i=-1){
  learningSelected.add(i);learningIndex=i;renderLearning(true);playLearning()
 }
 function draw(){
+ if(zoom.open)hideZoom();
  const r=row(),n=subs.length?current:preview,total=subs.length||pack.rows.length;last=n;
  el('Export').disabled=!pack.rows.length;el('First').disabled=!total;
  if(!dragging)syncSeek(n,total);
@@ -7141,8 +7164,8 @@ function draw(){
  el('Prev').disabled=n<=0;el('Next').disabled=n>=total-1;
  el('En').textContent=(en?'隐藏':'显示')+'英文';el('Zh').textContent=(zh?'隐藏':'显示')+'中文';
  [...el('Modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',mode===i));
- grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图听语块，再点同一格回到整句 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
- if(wholePicture)el('Tip').textContent='按整句显示 · '+r.cells.length+' 格 · 点图播放整句';
+ grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图放大，再点关闭 · 点文字听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
+ if(wholePicture)el('Tip').textContent='按整句显示 · '+r.cells.length+' 格 · 点图放大，再点关闭';
  if(alternative){
    const candidate=alternative, cue=subs[current], button=document.createElement('button');
    button.type='button';button.textContent='查看第 '+candidate.n+' 句配图';
@@ -7159,10 +7182,10 @@ function draw(){
  const b=document.createElement('button'),ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg'),im=document.createElementNS(ns,'image');
  v.setAttribute('viewBox',[x,y,w,h].join(' '));v.setAttribute('preserveAspectRatio','xMidYMid slice');v.style.overflow='hidden';
  im.setAttribute('width',1254);im.setAttribute('height',1254);im.setAttribute('href',pack.pages[page]);v.append(im);b.append(v);
- b.setAttribute('aria-label','播放语块 '+(i+1));
+ b.type='button';b.setAttribute('aria-label','放大第 '+(i+1)+' 张图片');b.setAttribute('aria-haspopup','dialog');
  const p=wholePicture?r.parts[i]:subs[current]?._learning?.chunks?.[i]||r.parts[i];
- if(en||(zh&&p.zh)){const line=document.createElement('button');line.dataset.no=i+1;line.textContent=[en&&p.en,zh&&p.zh].filter(Boolean).join('\n');line.onclick=()=>b.click();el('Text').append(line)}
- if(wholePicture)b.setAttribute('aria-label','播放整句'); b.onclick=()=>{if(wholePicture)return speak(-1);if(selected===i){halt();selected=-1;mark(-1);msg('已切回整句');return} speak(i)};grid.append(b)
+ if(en||(zh&&p.zh)){const line=document.createElement('button');line.dataset.no=i+1;line.textContent=[en&&p.en,zh&&p.zh].filter(Boolean).join('\n');line.onclick=()=>{if(wholePicture)return speak(-1);if(selected===i){halt();selected=-1;mark(-1);msg('已切回整句');return} speak(i)};el('Text').append(line)}
+ b.onclick=()=>showZoom(v);grid.append(b)
  });if(wholePicture&&zh){const line=document.createElement('div');line.textContent=String(subs[current]?.text||'').split('\n').filter(t=>/[一-鿿]/.test(t)).join(' ')||(subs[current]?._learning?.chunks||[]).map(p=>p.zh).filter(Boolean).join(' ');el('Text').append(line)}mark(selected)
 }
 const seekBar=el('Seek');let dragging=false;
@@ -7228,7 +7251,7 @@ el('Open').onclick=()=>{
  el('Times').sync();el('Gap').sync();syncBar();
  if(mode===2&&playerReady&&subs.length){stopLearning();cancelSentencePlay();pause()}room.hidden=false;selected=-1;draw();msg('已配图 '+pack.rows.length+' 条');room.scrollTop=0
 };
-el('Close').onclick=()=>{notice('');halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
+el('Close').onclick=()=>{hideZoom();notice('');halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
 setInterval(()=>{if(room.hidden||!subs.length)return;if(last!==current){selected=-1;draw()}if(!playerReady||!isPlaying())return;
  const t=now(),parts=subs[current]?._learning?.chunks||[];let i=-1;
  parts.forEach((p,j)=>{if(t>=p.start&&t<p.end)i=j});mark(wholePicture?-1:learningRun?learningIndex:i)
