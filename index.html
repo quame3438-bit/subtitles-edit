@@ -305,7 +305,14 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 #chunkList .chunk-row .chunk-main,#chunkList .cut-token{-webkit-appearance:none;appearance:none}
 #chunkList .chunk-main .chunk-time{white-space:normal}
 </style>
-</head>
+<style>
+#backupGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:9px}
+.wrap .card #backupGrid>:is(.filebtn,button){height:46px;box-sizing:border-box;border-radius:11px;font-weight:600;font-size:clamp(13px,3.85vw,15px);background:#dfeeff;color:#155b9d}
+.wrap .card #backupGrid>button:nth-child(n+4){background:#e0f5ec;color:#11674e}
+#backupGrid>[hidden]{display:none!important}
+#backupGrid>button:disabled{opacity:.65}
+#picMainStatus{font-size:13px;overflow-wrap:anywhere}
+</style></head>
 <body>
 <div class="wrap">
 <h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">功能收纳版</span></h1>
@@ -381,14 +388,17 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </div>
 <div class="card">
   <b>导入与备份</b>
-  <div class="backup-four" style="margin-top:3px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px">
+  <div class="backup-four" id="backupGrid">
     <label class="filebtn">导入字幕<input id="srtFile" type="file" accept="*/*"></label>
-    <button class="secondary" id="exportSubtitleBelow">导出字幕</button>
     <label class="filebtn secondary" id="importCardsZip" style="position:relative;overflow:hidden">导入卡片<input id="cardsZipFile" aria-label="导入卡片 ZIP 文件" type="file" style="display:block!important;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:5;margin:0;padding:0;font-size:16px"></label>
+    <button type="button" id="picMainImport">导入看图</button>
+    <button class="secondary" id="exportSubtitleBelow">导出字幕</button>
     <button class="secondary" id="exportCardsZip" type="button">导出卡片</button>
+    <button type="button" id="picMainExport" disabled>导出看图</button>
     <button class="secondary" id="addSub" hidden>＋ 添加一条</button>
   </div>
   <div id="subStatus" class="status">尚未导入字幕</div>
+  <div id="picMainStatus" class="status" role="status" hidden></div>
   <div id="cardImportStatus" class="status" role="status" aria-live="polite" hidden></div>
 </div>
 <div class="card">
@@ -7278,16 +7288,29 @@ el('Copy').onclick=async()=>{
  try{await navigator.clipboard.writeText(box.value);notice('已复制生图指令')}catch{notice(document.execCommand('copy')?'已复制生图指令':'请长按选中的指令复制')}
 };
 
-el('Export').onclick=()=>window.pictureZipDownload({'pictures.json':JSON.stringify(pack)},'看图说话.zip');
-el('Import').onclick=()=>el('File').click();
+function pictureStatus(t){
+ msg(t);
+ const status=el('MainStatus');
+ status.hidden=false;status.textContent='看图说话 · '+t
+}
+function choosePictureZip(){el('File').click()}
+function savePictureZip(){
+ if(!pack.rows.length)return pictureStatus('暂无图片，请先导入图片包');
+ try{window.pictureZipDownload({'pictures.json':JSON.stringify(pack)},'看图说话.zip');
+ pictureStatus('已生成图片包 · '+pack.rows.length+' 条')}
+ catch(err){pictureStatus('导出失败 · '+err.message)}
+}
+el('Import').onclick=el('MainImport').onclick=choosePictureZip;
+el('Export').onclick=el('MainExport').onclick=savePictureZip;
+loaded.then(()=>{el('MainExport').disabled=false});
 el('File').onchange=async e=>{
- const f=e.target.files[0];if(!f)return;e.target.value='';
+ const f=e.target.files[0];if(!f)return;e.target.value='';pictureStatus('正在导入…');
  try{await loaded;const a=await f.arrayBuffer(),d=new DataView(a),u=i=>d.getUint16(i,true),l=i=>d.getUint32(i,true),dec=new TextDecoder();
  if(l(0)!==0x04034b50||dec.decode(a.slice(30,30+u(26)))!=='pictures.json'||u(8)!==0)throw Error('请使用看图说话原始 ZIP 包');
  const s=30+u(26)+u(28),p=JSON.parse(dec.decode(a.slice(s,s+l(18))));
- merge(p);draw();let t='导入成功 · '+p.rows.length+' 条 / '+p.rows.reduce((n,r)=>n+r.cells.length,0)+' 格';
- try{await cache(true)}catch{t+=' · 浏览器未能保存，请保留 ZIP'}msg(t)
- }catch(err){msg('导入失败 · '+err.message)}
+ merge(p);if(!room.hidden)draw();let t='导入成功 · '+p.rows.length+' 条 / '+p.rows.reduce((n,r)=>n+r.cells.length,0)+' 格';
+ try{await cache(true)}catch{t+=' · 浏览器未能保存，请保留 ZIP'}pictureStatus(t)
+ }catch(err){pictureStatus('导入失败 · '+err.message)}
 }
 })();
 </script>
