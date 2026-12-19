@@ -308,8 +308,34 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 </head>
 <body>
 <div class="wrap">
-<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">12-15 图片正面·卡片定位版</span></h1>
-<div class="version">模块顺序可调整 · 自动保存 · 卡片导入修复 2</div>
+<h1>视频字幕编辑器 <span id="buildTime" style="font-size:16px;color:#888;font-weight:500">功能收纳版</span></h1>
+<div class="version">模块顺序和收纳设置自动保存</div>
+<style>
+.wrap>.card.in-drawer{display:none!important}
+#moduleDrawer{order:0;margin:3px 0 6px;background:white;border:1px solid #d3e5e4;border-radius:15px;overflow:hidden}
+#moduleDrawer summary{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;list-style:none;color:#155c56;background:#e8f6f3;font-size:15px}
+#moduleDrawer summary::-webkit-details-marker{display:none}
+#moduleDrawer summary span{font-size:12px;margin-left:auto}
+#moduleDrawer summary::after{content:"⌄";font-size:18px;line-height:1}
+#moduleDrawer[open] summary::after{transform:rotate(180deg)}
+#moduleDrawer nav{display:flex;gap:5px;padding:9px}
+#moduleDrawer button{width:auto;min-width:0;font-size:14px;padding:6px 10px;min-height:38px;border-radius:10px;border:none;background:#edf3fb;color:#255783;white-space:nowrap;margin:0}
+#moduleDrawer nav button{flex:1;padding:6px 3px}
+#moduleDrawer nav button[aria-pressed=true]{background:#d0eee7;color:#144e47;font-weight:bold}
+#moduleDrawer button:disabled{opacity:.45}
+#drawerRows{max-height:48vh;overflow:auto;overscroll-behavior:contain;padding:0 10px}
+#drawerRows>div{display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid #edf0f4;padding:5px 1px;font-size:14px}
+#drawerRows button{flex:none}
+#moduleDrawer #drawerRows .release{color:#165e51;background:#daf4eb}
+#moduleDrawer p{font-size:13px;color:#516779;margin:6px 12px 12px}
+</style>
+<details id="moduleDrawer">
+<summary><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10q0 1 1 1h12q1 0 1-1V9M9 13h6"/></svg><b>功能收纳区</b><span id="drawerCount"></span></summary>
+<nav aria-label="管理功能区"><button type="button" id="drawerSaved">已收纳</button><button type="button" id="drawerAdd">添加收纳</button><button type="button" id="drawerReset">全部释放</button></nav>
+<div id="drawerRows"></div>
+<p id="drawerNote" role="status"></p>
+</details>
+
 
 <div class="card">
   <b>视频与字幕绑定</b>
@@ -913,7 +939,9 @@ function initCollapsibleCards(){
   }
   function moveCard(card,delta){
     const ordered=[...movable].sort((a,b)=>Number(a.style.order)-Number(b.style.order));
-    const index=ordered.indexOf(card),target=index+delta;
+    const index=ordered.indexOf(card);
+    let target=index+delta;
+    while(ordered[target]?.classList.contains('in-drawer'))target+=delta;
     if(index<0||target<0||target>=ordered.length)return;
     [ordered[index],ordered[target]]=[ordered[target],ordered[index]];
     ordered.forEach((c,i)=>c.style.order=String(i+1));
@@ -1001,7 +1029,52 @@ function initCollapsibleCards(){
       try{localStorage.setItem(COLLAPSED_CARD_KEY,JSON.stringify(saved));}catch(e){}
     });
   });
+  initModuleDrawer(movable);
 }
+function initModuleDrawer(cards){
+ const get=id=>document.getElementById(id);
+ const box=get('moduleDrawer'),rows=get('drawerRows'),saved=get('drawerSaved'),add=get('drawerAdd'),reset=get('drawerReset');
+ const key='subtitleEditor:drawer:v1',id=c=>c.dataset.cardOrderKey;
+ const label=c=>c.querySelector('#exportBtn')?'字幕时间整体及范围调整':c.querySelector('#addVocabBook')?'生词本':c.querySelector('.collapse-title').textContent;
+ let stored=new Set(),failed=false;
+ try{const values=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(values))stored=new Set(values)}catch{}
+ stored=new Set(cards.map(id).filter(k=>stored.has(k)));
+ let adding=!stored.size;
+ function draw(message=''){
+  cards.forEach(c=>c.classList.toggle('in-drawer',stored.has(id(c))));
+  get('drawerCount').textContent='已收纳 '+stored.size+' 项';
+  saved.setAttribute('aria-pressed',String(!adding));add.setAttribute('aria-pressed',String(adding));
+  reset.disabled=!stored.size;
+  const list=cards.filter(c=>stored.has(id(c))!==adding).sort((a,b)=>+a.style.order- +b.style.order);
+  const scroll=rows.scrollTop;
+  rows.replaceChildren();
+  for(const c of list){
+   const row=document.createElement('div'),title=document.createElement('span'),action=document.createElement('button');
+   title.textContent=label(c);action.type='button';action.textContent=adding?'收纳':'释放';
+   action.className=adding?'store':'release';
+   action.setAttribute('aria-label',action.textContent+' '+title.textContent);
+   action.onclick=()=>{
+    if(adding)stored.add(id(c));else stored.delete(id(c));
+    commit(title.textContent+(adding?' 已收纳':' 已放回原位'));
+   };
+   row.append(title,action);rows.append(row);
+  }
+  rows.scrollTop=scroll;
+  const empty=adding?'所有模块都已收纳。':'这里还是空的，点「添加收纳」选择模块。';
+  get('drawerNote').textContent=(message||'')+(!list.length?' '+empty:message?'':adding?'点「收纳」可从主页隐藏模块。':'点「释放」可将模块放回原位。')+(failed?' 当前浏览器无法保存设置。':'');
+ }
+ function commit(msg){
+  try{localStorage.setItem(key,JSON.stringify([...stored]));failed=false}catch{failed=true}
+  draw(msg);
+  requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
+ }
+ saved.onclick=()=>{adding=false;draw();rows.scrollTop=0};
+ add.onclick=()=>{adding=true;draw();rows.scrollTop=0};
+ reset.onclick=()=>{stored.clear();adding=true;commit('全部模块已放回原位')};
+ box.ontoggle=()=>{if(box.open){adding=!stored.size;draw();rows.scrollTop=0}};
+ draw();
+}
+
 
 document.addEventListener("DOMContentLoaded",initCollapsibleCards);
 document.addEventListener("DOMContentLoaded",()=>{
@@ -5424,7 +5497,7 @@ document.addEventListener("dblclick", function(e){
 function updateBuildTime(){
   let d=new Date(document.lastModified);
   if(Number.isNaN(d.getTime()))d=new Date();
-  $("#buildTime").textContent="12-15 图片正面·卡片定位版";
+  $("#buildTime").textContent="功能收纳版";
 }
 updateBuildTime();
 renderAll();
@@ -5992,7 +6065,15 @@ var learningCue=null, learningIndex=-1, learningRun=null, learningUndo=new WeakM
 
 var learningEditHistory=new WeakMap();
 function rememberLearningEdit(){const cue=subs[current];if(!cue?._learning)return;const h=learningEditHistory.get(cue)||[];h.push({chunks:JSON.parse(JSON.stringify(cue._learning.chunks)),index:learningIndex});if(h.length>100)h.shift();learningEditHistory.set(cue,h);}
-function refreshLearningEdit(i,msg){for(const p of subs[current]?._learning?.chunks||[]){if(p.words&&wordUnits(p).length===1&&p.words.length>1)delete p.words;}stopLearning();cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();learningSelected.clear();learningIndex=i;if(i>=0)learningSelected.add(i);renderLearning(true);syncTimeEditor(true);saveSubtitlesNow();phraseMessage(msg);$('#chunkStatus').textContent=msg;}
+function pauseForChunkEdit(){
+ cancelSentencePlay();cancelSegmentPlay();
+ // 句尾时间可能同时是下一句的开头，暂停后仍保留正在编辑的句子。
+ if(playerReady){
+  sentenceCaptionLocked=true;lockedSentenceIndex=current;
+  pause();
+ }
+}
+function refreshLearningEdit(i,msg){for(const p of subs[current]?._learning?.chunks||[]){if(p.words&&wordUnits(p).length===1&&p.words.length>1)delete p.words;}stopLearning();pauseForChunkEdit();learningSelected.clear();learningIndex=i;if(i>=0)learningSelected.add(i);renderLearning(true);syncTimeEditor(true);saveSubtitlesNow();phraseMessage(msg);$('#chunkStatus').textContent=msg;}
 function undoLearningEdit(){wordCut=null;const cue=subs[current],old=learningEditHistory.get(cue)?.pop();if(!old){phraseMessage('没有可撤销的语块调整');return;}cue._learning.chunks=old.chunks;refreshLearningEdit(old.index,'已撤销语块调整');}
 function mergeLearningNext(){const chunks=subs[current]._learning.chunks,i=learningIndex,a=chunks[i],b=chunks[i+1];if(!b){phraseMessage('没有下一语块可以合并');return;}rememberLearningEdit();const ipa=a.ipa&&b.ipa?'/'+[a.ipa,b.ipa].map(x=>x.replace(/^\/|\/$/g,'')).join(' ')+'/':'';chunks.splice(i,2,{...a,en:[a.en,b.en].filter(Boolean).join(' '),zh:a.zh===b.zh?a.zh:a.zh+b.zh,ipa,end:Math.max(a.end,b.end)});refreshLearningEdit(i,'已合并下一语块，完整字幕不变');}
 function transferLearningWords(a,b,fromEnd,toStart,count){const chunks=subs[current]._learning.chunks,src=chunks[a],dst=chunks[b];if(!src||!dst){phraseMessage('没有相邻语块可调整');return;}const mode=$('#phraseAdjustMode').value,n=Math.max(1,Number(count)||1);const units=mode==='zh'?chineseMoveUnits(src.zh):src.en.trim().split(/\s+/).filter(Boolean);if(!units.length){phraseMessage('来源语块没有可移动内容');return;}rememberLearningEdit();const k=Math.min(n,units.length),moved=fromEnd?units.splice(-k):units.splice(0,k);if(mode==='zh'){src.zh=units.join('');dst.zh=toStart?moved.join('')+dst.zh:dst.zh+moved.join('');}else{const dest=dst.en.trim().split(/\s+/).filter(Boolean);const ipa=x=>String(x||'').replace(/^\/|\/$/g,'').trim().split(/\s+/).filter(Boolean);const si=ipa(src.ipa),di=ipa(dst.ipa);if(si.length===units.length+k&&di.length===dest.length){const mi=fromEnd?si.splice(-k):si.splice(0,k);src.ipa=si.length?'/'+si.join(' ')+'/':'';dst.ipa='/'+(toStart?[...mi,...di]:[...di,...mi]).join(' ')+'/';}else{src.ipa='';dst.ipa='';}src.en=units.join(' ');dst.en=(toStart?[...moved,...dest]:[...dest,...moved]).join(' ');if(mode==='sync'){const lo=chunks[Math.min(a,b)],hi=chunks[Math.max(a,b)],aligned=alignPhraseChinese([lo.en,hi.en],lo.zh+hi.zh);lo.zh=phraseChinese(aligned[0]);hi.zh=phraseChinese(aligned[1]);}}refreshLearningEdit(learningIndex,'已移动语块文字，时间及完整字幕不变');}
@@ -6009,7 +6090,7 @@ function clearCutSelection(){
  cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;
 }
 function focusCutPart(i){
- cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();
+ pauseForChunkEdit();
  clearCutSelection();learningSelected.clear();learningSelected.add(i);learningIndex=i;
  renderSentenceCuts();syncTimeEditor(true);
 }
