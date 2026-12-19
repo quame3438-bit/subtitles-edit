@@ -7084,6 +7084,21 @@ bindCardImport(zipInput,true,true);
 <details id="picBackup" hidden><summary id="picSummary"></summary><textarea id="picPrompt" readonly></textarea><button id="picCopy">复制生图指令</button></details>
 <small id="picMsg" role="status"></small>
 </section></div>
+<style>
+#picRange{width:min(310px,82vw);box-sizing:border-box;padding:20px;border:0;border-radius:18px;color:#234659;background:white;box-shadow:0 12px 50px #10263840;margin:auto}
+#picRange::backdrop{background:#061c3080}
+#picRange input{display:block;box-sizing:border-box;width:100%;font-size:20px;margin:12px 0 6px;padding:10px;border:1px solid #69b7ab;border-radius:10px;background:white;color:#15354a}
+#picRange output{display:block;font-size:14px;margin-bottom:16px}
+#picRange button{flex:1;background:#eaf2f5;color:#234659;border:0;border-radius:10px;font-size:16px;padding:10px}
+#picRange #picDone{background:#10796d;color:white}
+</style>
+<dialog id="picRange" aria-labelledby="picRangeTitle">
+<form id="picRangeForm" novalidate>
+<label id="picRangeTitle" for="picStart"><strong>从第几句开始生图？</strong></label>
+<input id="picStart" type="number" min="1" inputmode="numeric" enterkeyhint="done" placeholder="输入起始序号" autofocus>
+<output id="picSpan" aria-live="polite"></output>
+<div style="display:flex;gap:10px"><button type="button" id="picCancel">取消</button><button id="picDone" type="submit">完成</button></div>
+</form></dialog>
 <script>
 (()=>{
 
@@ -7275,17 +7290,33 @@ const loaded=cache(false).then(p=>{if(p){merge(p);if(!room.hidden){draw();msg('�
 const continueBtn=el('Generate');
 continueBtn.disabled=true;
 loaded.finally(()=>continueBtn.disabled=false);
+const rangeDialog=el('Range'),startBox=el('Start');
+let lines=[];
+function showRange(){
+ const n=startBox.valueAsNumber;
+ el('Span').textContent=Number.isInteger(n)&&n>=1&&n<=lines.length?
+ '第 '+n+'–'+Math.min(n+9,lines.length)+' 句 · 完成后打开 ChatGPT':'请输入 1 至 '+lines.length+' 之间的整数';
+}
+startBox.oninput=showRange;
+el('Cancel').onclick=()=>rangeDialog.close();
 continueBtn.onclick=()=>{
- const lines=subs.length?subs.map(s=>s._learning?.chunks?.map(c=>c.en)||[]):pack.originalLines;
+ lines=subs.length?subs.map(s=>s._learning?.chunks?.map(c=>c.en)||[]):pack.originalLines;
  if(!lines.length)return notice('请先导入带语块的字幕或第1–20句图片包。');
- const existing=new Set(pack.rows.map(r=>r.n+'#'+key(r.parts)));
+ const next=(pack.rows.at(-1)?.n||0)+1;
+ startBox.value=next<=lines.length?next:'';
+ showRange();rangeDialog.showModal();startBox.focus();startBox.select()
+};
+el('RangeForm').onsubmit=event=>{
+ event.preventDefault();
+ const start=startBox.valueAsNumber;
+ if(!Number.isInteger(start)||start<1||start>lines.length){showRange();startBox.focus();return}
  const batch=[];
- for(let i=0;i<lines.length&&batch.length<10;i++){
-  const en=lines[i],n=i+1;
-  if(!en.length||en.some(t=>!t?.trim()))return notice('第'+n+'句缺少语块，请先导入带断句的字幕或绑定语块。');
-  if(!existing.has(n+'#'+key(en.map(t=>({en:t})))))batch.push([n,...en]);
+ for(let n=start;n<=Math.min(start+9,lines.length);n++){
+  const en=lines[n-1];
+  if(!en?.length||en.some(t=>!t?.trim())){el('Span').textContent='第'+n+'句缺少语块，请先绑定语块。';return}
+  batch.push([n,...en]);
  }
- if(!batch.length)return notice('全部字幕都已配图。');
+ rangeDialog.close();
  const from=batch[0][0],to=batch.at(-1)[0],id='p'+from+'_'+Date.now().toString(36);
  const caption='第'+from+'–'+to+'句 · '+batch.length+'句';
  const prompt=[
