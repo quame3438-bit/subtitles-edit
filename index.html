@@ -2495,9 +2495,15 @@ function ensureNativePlayer(){
   const video=$("#nativePlayer");
   if(nativePlayerAdapter)return nativePlayerAdapter;
   const playingState=()=>window.YT&&YT.PlayerState?YT.PlayerState.PLAYING:1;
+  let expectedSeek=null;
+  video.addEventListener("emptied",()=>{expectedSeek=null;});
   nativePlayerAdapter={
     getCurrentTime:()=>Number(video.currentTime)||0,
-    seekTo:t=>{video.currentTime=Math.max(0,Number(t)||0);},
+    seekTo:t=>{
+      const target=Math.max(0,Number(t)||0);
+      video.currentTime=target;
+      expectedSeek=video.currentTime;
+    },
     playVideo:()=>{video.defaultPlaybackRate=currentPlaybackRate;video.playbackRate=currentPlaybackRate;video.play().catch(err=>{
       if(err.name!=='AbortError' && player===nativePlayerAdapter && video.paused)
         video.dispatchEvent(new CustomEvent('pictureplayerror',{detail:err.name}));
@@ -2529,7 +2535,7 @@ function ensureNativePlayer(){
   });
   video.addEventListener("timeupdate",()=>{
     if(!playerReady || currentSourceType==="youtube")return;
-    if(monitorSentenceCuts(video.currentTime))return;
+    if(video.seeking||monitorSentenceCuts(video.currentTime))return;
     if(!sentenceCaptionLocked || lockedSentenceIndex<0 || !subs[lockedSentenceIndex])return;
     if($("#sentenceAutoMode").value!=="single")return;
     if(!(playSentenceMode || sentenceEndHandling || sentenceHardStopIndex===lockedSentenceIndex))return;
@@ -2547,6 +2553,13 @@ function ensureNativePlayer(){
     const t=Number(video.currentTime)||0;
     lastMonitoredTime=t;
     lastMonitorWallTime=Date.now();
+    if(video.seeking)return;
+    const internal=expectedSeek!==null && Math.abs(t-expectedSeek)<0.12;
+    expectedSeek=null;
+    if(internal){
+      if(learningRun||cutState?.run)monitorSentenceCuts(t);
+      return;
+    }
     if(cutState?.run?.seekDeadline){
       monitorSentenceCuts(t);
       return;
@@ -4396,6 +4409,19 @@ function guardNativeSingleSentence(time){
   updatePlayCurrentButtonState();
 }
 
+function mediaFinished(){
+  return player===nativePlayerAdapter && playerReady && $("#nativePlayer").ended && !$("#nativePlayer").seeking;
+}
+function playableStart(start){
+  if(player!==nativePlayerAdapter)return true;
+  const duration=$("#nativePlayer").duration;
+  if(!Number.isFinite(duration)||start<duration)return true;
+  cancelSentencePlay();
+  pause();
+  for(const id of ["sentenceStatus","chunkStatus","sentenceCutStatus"])
+    $("#"+id).textContent="起点已超出媒体时长，请检查字幕时间";
+  return false;
+}
 function singleSentenceBoundaryReached(time){
   return $("#sentenceAutoMode").value==="single"&&sentenceCaptionLocked&&
     !!subs[lockedSentenceIndex]&&
@@ -4423,11 +4449,12 @@ function playSelectedSentence(resetRunCount=true){
   lockedSentenceIndex=current;
   suppressAutoUntil=Date.now()+500;
   pause();
+  if(!playableStart(subs[lockedSentenceIndex].start))return;
   seekKeepingSentence(subs[lockedSentenceIndex].start,lockedSentenceIndex);
   $("#sentenceStatus").textContent=$("#sentenceAutoMode").value==="continuous"
     ? `▶️ 正在连续播放第${lockedSentenceIndex+1}句`
     : `🔒 已锁定第${lockedSentenceIndex+1}句 · 播放本句不会自动换句`;
-  if(player===nativePlayerAdapter && document.getElementById('picRoom')?.hidden===false){
+  if(player===nativePlayerAdapter){
     sentenceStartTimer=null;
     playSentenceMode=true;
     play();
@@ -5093,6 +5120,10 @@ function startMonitor(){
     const elapsed=lastMonitorWallTime ? (wallNow-lastMonitorWallTime)/1000 : 0;
     lastMonitoredTime=t;
     lastMonitorWallTime=wallNow;
+    if(player===nativePlayerAdapter&&$("#nativePlayer").seeking){
+      if(learningRun?.deadline||cutState?.run?.seekDeadline)monitorSentenceCuts(t);
+      return;
+    }
     if(monitorSentenceCuts(t))return;
 
     // “播放本段”期间锁定当前段落字幕，到结束点先停止，不能提前跳到下一段。
@@ -5139,7 +5170,7 @@ function startMonitor(){
 
     if(playSentenceMode && !sentenceEndHandling && lockedSentenceIndex>=0 && subs[lockedSentenceIndex]){
       const sentence=subs[lockedSentenceIndex];
-      if(t>=sentence.end){
+      if(t>=sentence.end||mediaFinished()){
         sentenceEndHandling=true;
         sentenceHardStopIndex=lockedSentenceIndex;
         sentenceHardStopGeneration=sentencePlaybackGeneration;
@@ -5677,9 +5708,11 @@ function clearSentenceCutRun(){
 function startSentenceCutPart(keepPlaying=false){
   const run=cutState.run;
   const [start]=run.parts[run.position];
-  run.seekDeadline=Date.now()+1500;
+  if(!playableStart(start))return;
+  run.seekDeadline=Date.now()+(player===nativePlayerAdapter?12000:1500);
   if(!keepPlaying)pause();
   seekKeepingSentence(start,current);
+  if(player===nativePlayerAdapter&&!isPlaying())play();
 }
 
 function playSentenceCuts(){
@@ -5734,9 +5767,9 @@ function monitorSentenceCuts(time){
   const [start,end]=run.parts[run.position];
   if(run.seekDeadline){
     const nativeSeeking=currentSourceType!=="youtube"&&$("#nativePlayer").seeking;
-    if(!nativeSeeking&&time>=start-0.12&&time<end-0.02){
+    if(!nativeSeeking&&time>=start-0.12&&(player===nativePlayerAdapter||time<end-0.02)){
       run.seekDeadline=0;
-      if(!isPlaying())play();
+      if(!isPlaying()&&!mediaFinished())play();
     }else if(Date.now()<run.seekDeadline)return true;
     else{
       pause();
@@ -5745,7 +5778,7 @@ function monitorSentenceCuts(time){
       return true;
     }
   }
-  if(time<end-0.02)return true;
+  if(time<end-0.02&&!mediaFinished())return true;
   run.position++;
   const roundFinished=run.position===run.parts.length;
   if(roundFinished){
@@ -6349,11 +6382,11 @@ function updateWordHighlight(){if(!playerReady)return;const list=document.getEle
 for(const [id,cls] of [['wordHideEn','hide-en'],['wordHideZh','hide-zh']]){const el=document.getElementById(id);el.onchange=()=>document.getElementById('chunkList').classList.toggle(cls,el.checked);}
 setInterval(updateWordHighlight,60);
 
-function startLearningPart(keep=false){const r=learningRun;if(!r)return;applyChunkSpeed();r.deadline=Date.now()+2000;if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);
- if(player===nativePlayerAdapter && document.getElementById('picRoom')?.hidden===false && !isPlaying())play();
+function startLearningPart(keep=false){const r=learningRun;if(!r)return;if(!playableStart(r.parts[r.position].start))return;applyChunkSpeed();r.deadline=Date.now()+(player===nativePlayerAdapter?12000:2000);if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);
+ if(player===nativePlayerAdapter&&!isPlaying())play();
 }
 function playLearning(){if(wordCut){wordCut=null;renderLearning(true);}cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={cue:learningCue,parts,position:0,completed:0,repeats:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
-function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.pausedAt!==undefined)return true;if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&t<p.end-.02){r.deadline=0;if(!isPlaying())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02)return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
+function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.pausedAt!==undefined)return true;if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&(player===nativePlayerAdapter||t<p.end-.02)){r.deadline=0;if(!isPlaying()&&!mediaFinished())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02&&!mediaFinished())return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
 function learningEnglish(cue){return cue.text.split('\n').filter(x=>/[a-z]/i.test(x)&&!/[\u3400-\u9fff]/.test(x)).join(' ').trim()||cue.text;}
 function learningPrompt(cue){return '请用中文分析以下英文：'+learningEnglish(cue)+'\n上一句（仅供参考）：'+(subs[current-1]?.text||'无')+'\n下一句（仅供参考）：'+(subs[current+1]?.text||'无')+'\n只输出两项：\n一、中文意思：整句自然中文翻译。\n二、语块绑定数据：按自然语流划分，不要逐词拆分。每个语块提供美式IPA音标和中文意思。第四栏按英文原序逐词对应翻译，固定搭配可合为一项，虚词说明语法作用，不遗漏英文。相邻字幕仅供理解语境，严禁将上一句或下一句纳入翻译或语块，只分析冒号后当前英文。必须使用独立的纯文本代码框（```text），第一行必须是[CHUNKS]，最后一行必须是[/CHUNKS]，不得省略。每行一个语块，用英文竖线 | 分隔四栏。英文按原句顺序完整覆盖，保留大小写和标点，不得改写。不加序号、表头或额外解释。严格按以下格式输出：\n```text\n[CHUNKS]\n英文语块 | /美式IPA音标/ | 中文意思 | 英文词=语境中文; 英文词=语境中文\n[/CHUNKS]\n```';}
 function parseLearning(text,cue){const m=text.match(/(?:\[\s*)?CHUNKS(?:\s*\])?\s*([\s\S]*?)(?:\[\s*)?\/CHUNKS(?:\s*\])?/i);const body=(m?m[1]:text.split(/\r?\n/).filter(line=>{const f=line.trim().split(/[|｜\t]/);return f.length>=2&&/[a-z]/i.test(f[0])&&!/[\u3400-\u9fff]/.test(f[0])&&/[\u3400-\u9fff]/.test(f[f.length-1]);}).join('\n')).trim();const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');let chunks=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>{const [en,...fields]=x.split(/[|｜\t]/);const ipa=fields.length>=2?fields.shift().trim():'';const zh=(fields.shift()||'').trim();return {en:en.trim(),ipa,zh,words:fields.join('|').split(/[;；]/).map(v=>{const j=v.indexOf('=');return j<0?null:{en:v.slice(0,j).trim(),zh:v.slice(j+1).trim()};}).filter(v=>v&&v.en&&v.zh)};});const valid=xs=>xs.length&&xs.every(x=>x.en&&x.zh)&&norm(xs.map(x=>x.en).join(' '))===norm(learningEnglish(cue));if(!valid(chunks)){const fields=body.split(/[|｜\t]/);const flat=[];let en=fields[0]?.trim()||'';for(let i=1;i+1<fields.length;i+=2){const ipa=fields[i].trim();let zh=fields[i+1].trim(),next='';if(!/^\/[^/]+\/$/.test(ipa))break;if(i+2<fields.length){const match=zh.match(/^(.*[\u3400-\u9fff][^a-zA-Z]*?)\s*([a-zA-Z][a-zA-Z0-9\s'’.,!?;:\-]*)$/s);if(!match)break;zh=match[1].trim();next=match[2].trim();}flat.push({en,ipa,zh});en=next;}if(valid(flat))chunks=flat;}if(!valid(chunks)){chunks=[];const fields=body.split(/[|｜\t]/);if(fields.length<2)return null;let en=fields[0].trim();for(let i=1;i<fields.length;i++){let zh=fields[i].trim(),next='';if(i<fields.length-1){const match=zh.match(/^(.*[\u3400-\u9fff][^a-zA-Z]*?)\s*([a-zA-Z][a-zA-Z0-9\s'’.,!?;:\-]*)$/s);if(!match)return null;zh=match[1].trim();next=match[2].trim();}chunks.push({en,zh});en=next;}}if(!valid(chunks))return null;const old=cue._learning?.chunks||[],total=chunks.reduce((n,x)=>n+x.en.split(/\s+/).length,0);let t=cue.start;return chunks.map((x,i)=>{const start=t;t=i===chunks.length-1?cue.end:t+(cue.end-cue.start)*x.en.split(/\s+/).length/total;const prev=old.find(y=>y.en===x.en);return {...x,learning:true,start:prev?.start??start,end:prev?.end??t};});}
