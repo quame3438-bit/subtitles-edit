@@ -7168,8 +7168,10 @@ bindCardImport(zipInput,true,true);
 #picRange #picOnly[aria-pressed=true]{outline:2px solid #69c7b4;outline-offset:2px}
 #picRoom #picTools{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #picRoom #picTools button{background:#edf8f6;color:#10665e;border-color:#b8ded6}
-#picGrid.tiles{gap:4px;align-content:center;touch-action:pan-y pinch-zoom;aspect-ratio:auto;background:transparent}
-#picRoom #picGrid.tiles button{position:relative;display:block;width:100%;padding:0;overflow:hidden;border:0;border-radius:9px;min-width:0;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#picGrid.tiles{display:flex;flex-flow:row wrap;justify-content:center;align-content:center;align-items:center;gap:4px;touch-action:pan-y pinch-zoom;aspect-ratio:1;--tile:calc((100% - 8px) / 3)}
+#picGrid.tiles[data-cols="2"]{--tile:calc((100% - 4px) / 2)}
+#picGrid.tiles[data-cols="1"]{--tile:100%}
+#picRoom #picGrid.tiles button{position:relative;display:block;flex:0 0 var(--tile);width:var(--tile);height:var(--tile);padding:0;overflow:hidden;border:0;border-radius:9px;min-width:0;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #picRoom #picGrid.tiles button[hidden],#picPages[hidden]{display:none!important}
 #picGrid.tiles svg{pointer-events:none;width:100%;height:100%}
 #picGrid.tiles button::after,#picZoomClose[data-sentence]::before{content:attr(data-sentence);position:absolute;top:4px;right:4px;min-width:12px;padding:0 4px;background:#0c293dd9;color:white;border-radius:7px;font:700 12px/20px system-ui;text-align:center;pointer-events:none}
@@ -7178,7 +7180,9 @@ bindCardImport(zipInput,true,true);
 #picRoom #picGrid.tiles button.hot{box-shadow:0 0 0 2px #6dd5bf}
 #picRoom #picGrid.tiles button.lit{outline:3px solid #008268;outline-offset:-3px}
 #picGrid.tiles button.hot::after{background:#006557}
-#picPages{display:flex;align-items:center;justify-content:center;gap:8px;margin:4px auto;font-size:13px;color:#23485e}
+#picPageSlot{height:32px;display:grid;align-items:center;margin:4px auto}
+#picPageSlot #picTip{overflow:auto;max-height:32px;font-size:12px;line-height:16px}
+#picPages{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto;font-size:13px;color:#23485e}
 #picRoom #picPages button{flex:none;min-height:32px;padding:3px 10px;font-size:13px}
 #picPageNo{font-variant-numeric:tabular-nums;text-align:center}
 </style>
@@ -7193,7 +7197,7 @@ bindCardImport(zipInput,true,true);
 <div class="pr"><strong style="flex:1">看图说话</strong><b id="picNum"></b><button style="flex:none" id="picClose">返回</button></div>
 <div class="pr" id="picModes"><button>理解</button><button>精听</button><button>看图复述</button></div>
 <div id="picGrid"></div>
-<div id="picPages" hidden><button type="button" id="picBackPage">上一页</button><span id="picPageNo" aria-live="polite"></span><button type="button" id="picMorePage">下一页</button></div>
+<div id="picPageSlot"><div id="picPages" hidden><button type="button" id="picBackPage">上一页</button><span id="picPageNo" aria-live="polite"></span><button type="button" id="picMorePage">下一页</button></div></div>
 <div class="pr"><button id="picEn">显示英文</button><button id="picZh">显示中文</button><button id="picFirst">从头复习</button></div>
 <div id="picSeekRow"><input id="picSeek" type="range" min="1" max="10" step="1" value="1" aria-label="拖动切换句子"><output id="picSeekNo" for="picSeek"></output></div>
 <div id="picBar"></div><div id="picNotice" role="status"></div><div id="picText"></div>
@@ -7287,8 +7291,7 @@ function setPage(index){
  if(index<0||index>=pageCount)return;
  pageIndex=index;
  const visible=Math.min(perPage,pageRow.cells.length-index*perPage);
- const cols=visible===4?2:Math.min(3,visible);
- grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';
+ grid.dataset.cols=Math.ceil(Math.sqrt(visible));
  for(const b of grid.children)b.hidden=Math.floor(+b.dataset.index/perPage)!==pageIndex;
  el('BackPage').disabled=index===0;
  el('MorePage').disabled=index===pageCount-1;
@@ -7375,7 +7378,10 @@ function draw(){
  if(r!==pageRow||n!==pageSentence){pageIndex=0;activeTile=-1}
  pageRow=r;pageSentence=n;pageCount=r?Math.ceil(r.cells.length/perPage):0;
  el('Pages').hidden=pageCount<=1;
- grid.classList.toggle('tiles',!!r);grid.style.gridTemplateColumns='';grid.style.aspectRatio='';
+ const tip=el('Tip');
+ if(pageCount<=1)el('PageSlot').append(tip);
+ else el('Tools').before(tip);
+ grid.classList.toggle('tiles',!!r);
  el('FineOpen').textContent='细分'+(subs[current]?._learning?.chunks?.some(p=>picturePieces(p).length>1)?' · '+flatParts(subs[current]._learning.chunks).length+' 张图':'');
  el('Replace').disabled=!total;
  grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图放大，再点关闭 · 点文字听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
@@ -7392,7 +7398,6 @@ function draw(){
  if(!r&&!alternative&&!pack.rows.length)el('Tip').textContent='点击下方「导入图片包」选择 ZIP，无需解压。';
  if(!r)return;
  const sizes=groupedSizes||r.cells.map(()=>1),count=sizes.length;
- if(pageCount>1)grid.style.aspectRatio='1';
  if(groupedSizes){
   el('Tip').textContent=count+' 组 · '+r.cells.length+' 张图 · 点图放大'+(wholePicture?' · 按整句播放':' · 点文字听整组');
  }
