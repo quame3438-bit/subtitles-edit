@@ -7168,13 +7168,19 @@ bindCardImport(zipInput,true,true);
 #picRange #picOnly[aria-pressed=true]{outline:2px solid #69c7b4;outline-offset:2px}
 #picRoom #picTools{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #picRoom #picTools button{background:#edf8f6;color:#10665e;border-color:#b8ded6}
-#picGrid.grouped{display:flex;flex-direction:column;gap:4px;justify-content:center;align-items:stretch;background:#e8eff2;overflow:auto;overscroll-behavior:contain}
-#picGrid .picStrip{box-sizing:border-box;display:flex;flex:none;justify-content:center;align-items:center;gap:3px;border-radius:11px;padding:2px;background:#f9fcfd;position:relative}
-#picGrid .picStrip.hot{background:#b5f1df;box-shadow:inset 0 0 0 2px #14a88d}
-#picGrid .picStrip::before{content:attr(data-no);position:absolute;left:4px;top:4px;z-index:1;pointer-events:none;font:bold 12px/19px system-ui;color:white;background:#244953dc;border-radius:8px;width:19px;text-align:center}
-#picRoom #picGrid .picStrip button{flex:none;height:100%;width:auto;max-width:100%;aspect-ratio:1;border:0;padding:0;border-radius:8px}
-#picRoom #picGrid .picStrip button.lit{box-shadow:inset 0 0 0 3px #008268;outline:3px solid #008268;outline-offset:-3px}
-#picGrid .picStrip svg{height:100%;width:auto}
+#picGrid.tiles{gap:4px;align-content:center;touch-action:pan-y pinch-zoom;aspect-ratio:auto;background:transparent}
+#picRoom #picGrid.tiles button{position:relative;display:block;width:100%;padding:0;overflow:hidden;border:0;border-radius:9px;min-width:0;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#picRoom #picGrid.tiles button[hidden],#picPages[hidden]{display:none!important}
+#picGrid.tiles svg{pointer-events:none;width:100%;height:100%}
+#picGrid.tiles button::after,#picZoomClose[data-sentence]::before{content:attr(data-sentence);position:absolute;top:4px;right:4px;min-width:12px;padding:0 4px;background:#0c293dd9;color:white;border-radius:7px;font:700 12px/20px system-ui;text-align:center;pointer-events:none}
+#picZoomClose[data-sentence]::before{top:10px;right:10px;padding:1px 9px;font-size:18px;line-height:33px}
+#picZoomClose::after{left:9px;right:auto}
+#picRoom #picGrid.tiles button.hot{box-shadow:0 0 0 2px #6dd5bf}
+#picRoom #picGrid.tiles button.lit{outline:3px solid #008268;outline-offset:-3px}
+#picGrid.tiles button.hot::after{background:#006557}
+#picPages{display:flex;align-items:center;justify-content:center;gap:8px;margin:4px auto;font-size:13px;color:#23485e}
+#picRoom #picPages button{flex:none;min-height:32px;padding:3px 10px;font-size:13px}
+#picPageNo{font-variant-numeric:tabular-nums;text-align:center}
 </style>
 <dialog id="picFine" aria-labelledby="fineTitle">
 <header><b id="fineTitle"></b><output id="fineCount" aria-live="polite"></output>
@@ -7182,16 +7188,12 @@ bindCardImport(zipInput,true,true);
 <div id="fineRows"></div>
 <footer><button type="button" id="fineCancel">取消</button><button type="button" id="fineReset">清空本句</button><button type="button" id="fineSave">完成</button></footer>
 </dialog>
-<style>
-#picGrid.grouped{height:min(100vw - 20px,52svh,max(160px,100svh - 340px),650px);container-type:inline-size;justify-content:safe center}
-#picGrid .longStrip{overflow-x:auto;justify-content:flex-start}
-#picGrid.grouped.tall{justify-content:flex-start}
-</style>
 <dialog id="picZoom" aria-label="图片大图"><button type="button" id="picZoomClose" aria-label="关闭大图"></button></dialog>
 <div hidden id="picRoom" role="dialog" aria-label="看图说话"><section>
 <div class="pr"><strong style="flex:1">看图说话</strong><b id="picNum"></b><button style="flex:none" id="picClose">返回</button></div>
 <div class="pr" id="picModes"><button>理解</button><button>精听</button><button>看图复述</button></div>
 <div id="picGrid"></div>
+<div id="picPages" hidden><button type="button" id="picBackPage">上一页</button><span id="picPageNo" aria-live="polite"></span><button type="button" id="picMorePage">下一页</button></div>
 <div class="pr"><button id="picEn">显示英文</button><button id="picZh">显示中文</button><button id="picFirst">从头复习</button></div>
 <div id="picSeekRow"><input id="picSeek" type="range" min="1" max="10" step="1" value="1" aria-label="拖动切换句子"><output id="picSeekNo" for="picSeek"></output></div>
 <div id="picBar"></div><div id="picNotice" role="status"></div><div id="picText"></div>
@@ -7237,7 +7239,7 @@ zoom.oncancel=e=>{e.preventDefault();hideZoom()};
 function showZoom(svg){
  const copy=svg.cloneNode(true);
  copy.setAttribute('preserveAspectRatio','xMidYMid meet');
- zoomClose.replaceChildren(copy);
+ zoomClose.dataset.sentence=svg.parentElement.dataset.sentence;zoomClose.replaceChildren(copy);
  zoom.showModal()
 }
 let groupedSizes=null,stalePictures=false;
@@ -7279,14 +7281,52 @@ function row(){
  stalePictures=!!parts.length&&desired!==key(r.parts)&&(!r.groups||parts.some(p=>picturePieces(p).length>1));
  return r
 }
+const perPage=9;
+let pageIndex=0,pageCount=0,pageRow=null,pageSentence=-1,activeTile=-1;
+function setPage(index){
+ if(index<0||index>=pageCount)return;
+ pageIndex=index;
+ const visible=Math.min(perPage,pageRow.cells.length-index*perPage);
+ const cols=visible===4?2:Math.min(3,visible);
+ grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';
+ for(const b of grid.children)b.hidden=Math.floor(+b.dataset.index/perPage)!==pageIndex;
+ el('BackPage').disabled=index===0;
+ el('MorePage').disabled=index===pageCount-1;
+ el('PageNo').textContent=pageCount<2?'':(index+1)+' / '+pageCount+(index<pageCount-1?' · 左滑下一页':' · 右滑上一页')
+}
+el('BackPage').onclick=()=>setPage(pageIndex-1);
+el('MorePage').onclick=()=>setPage(pageIndex+1);
+let swipe=null,swiped=false;
+grid.addEventListener("pointerdown",()=>{swiped=false});
+grid.addEventListener('touchstart',e=>{
+ const t=e.touches[0];swiped=false;
+ swipe=pageCount>1&&e.touches.length===1?{x:t.clientX,y:t.clientY,id:t.identifier,row:pageRow}:null
+},{passive:true});
+grid.addEventListener('touchcancel',()=>swipe=null,{passive:true});
+grid.addEventListener('touchend',e=>{
+ const start=swipe,t=e.changedTouches[0];swipe=null;
+ if(!start||start.row!==pageRow||t.identifier!==start.id)return;
+ const dx=t.clientX-start.x,dy=t.clientY-start.y;
+ if(Math.abs(dx)<36||Math.abs(dx)<Math.abs(dy)*1.3)return;
+ swiped=true;
+ setPage(pageIndex+(dx<0?1:-1))
+},{passive:true});
+grid.addEventListener("click",e=>{if(swiped&&e.detail){swiped=false;e.preventDefault();e.stopPropagation()}},true);
 function mark(i,t){
  const p=subs[current]?._learning?.chunks?.[i];
- for(const group of [grid,el('Text')])for(const b of group.children){
+ const progress=p&&Number.isFinite(t)?(t-p.start)/Math.max(.001,p.end-p.start):-1;
+ let active=-1;
+ for(const b of grid.children){
   const hot=Number(b.dataset.no)===i+1;
-  b.classList.toggle('hot',hot);
-  if(!b.classList.contains('picStrip'))continue;
-  const progress=hot&&p&&Number.isFinite(t)?(t-p.start)/Math.max(.001,p.end-p.start):-1;
-  for(const cell of b.children)cell.classList.toggle('lit',progress>=+cell.dataset.from&&progress<+cell.dataset.to)
+  const lit=hot&&progress>=+b.dataset.from&&progress<+b.dataset.to;
+  b.classList.toggle('hot',hot);b.classList.toggle('lit',lit);
+  if(lit)active=+b.dataset.index
+ }
+ for(const b of el('Text').children)b.classList.toggle('hot',Number(b.dataset.no)===i+1);
+ // Only follow a newly playing tile. Do not undo a swipe during the same tile.
+ if(Number.isFinite(t)){
+  if(active>=0&&active!==activeTile&&Math.floor(active/perPage)!==pageIndex)setPage(Math.floor(active/perPage));
+  activeTile=active
  }
 }
 function halt(){if(!owned)return;stopLearning();cancelSentencePlay();if(playerReady)pause();deselectLearning();owned=false}
@@ -7314,7 +7354,10 @@ function ready(){
 }
 function speak(i=-1){
  if(subs.length&&(current!==last||(i>=0&&!subs[current]?._learning?.chunks?.[i]))){selected=-1;draw();return notice('已切换句子，请重新选择语块。')}
- selected=i;mark(i);if(!ready())return;
+ selected=i;activeTile=-1;
+ const focus=grid.querySelector('button[data-no="'+(i+1)+'"]');
+ if(focus)setPage(Math.floor(+focus.dataset.index/perPage));
+ mark(i);if(!ready())return;
  halt();owned=true;enforceSingleSentenceMode();deselectLearning();msg('');
  if(i<0){playSelectedSentence();return}
  if(current!==last||!subs[current]?._learning?.chunks?.[i]){owned=false;selected=-1;draw();return}
@@ -7329,8 +7372,10 @@ function draw(){
  el('Prev').disabled=n<=0;el('Next').disabled=n>=total-1;
  el('En').textContent=(en?'隐藏':'显示')+'英文';el('Zh').textContent=(zh?'隐藏':'显示')+'中文';
  [...el('Modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',mode===i));
- grid.classList.toggle('grouped',!!groupedSizes);grid.classList.toggle('tall',groupedSizes?.length>4);
- grid.scrollTop=0;grid.style.gridTemplateColumns='';
+ if(r!==pageRow||n!==pageSentence){pageIndex=0;activeTile=-1}
+ pageRow=r;pageSentence=n;pageCount=r?Math.ceil(r.cells.length/perPage):0;
+ el('Pages').hidden=pageCount<=1;
+ grid.classList.toggle('tiles',!!r);grid.style.gridTemplateColumns='';grid.style.aspectRatio='';
  el('FineOpen').textContent='细分'+(subs[current]?._learning?.chunks?.some(p=>picturePieces(p).length>1)?' · '+flatParts(subs[current]._learning.chunks).length+' 张图':'');
  el('Replace').disabled=!total;
  grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图放大，再点关闭 · 点文字听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
@@ -7347,8 +7392,7 @@ function draw(){
  if(!r&&!alternative&&!pack.rows.length)el('Tip').textContent='点击下方「导入图片包」选择 ZIP，无需解压。';
  if(!r)return;
  const sizes=groupedSizes||r.cells.map(()=>1),count=sizes.length;
- const cols=count===1?1:count<=4?2:3;
- grid.style.gridTemplateColumns=groupedSizes?'':'repeat('+cols+',minmax(0,1fr))';
+ if(pageCount>1)grid.style.aspectRatio='1';
  if(groupedSizes){
   el('Tip').textContent=count+' 组 · '+r.cells.length+' 张图 · 点图放大'+(wholePicture?' · 按整句播放':' · 点文字听整组');
  }
@@ -7356,13 +7400,6 @@ function draw(){
  let start=0;
  sizes.forEach((len,i)=>{
   const pieces=r.parts.slice(start,start+len),p=(!wholePicture&&subs[current]?._learning?.chunks?.[i])||pieces[0];
-  const wrap=groupedSizes?document.createElement('div'):grid;
-  if(groupedSizes){
-   wrap.className='picStrip';wrap.dataset.no=i+1;
-   wrap.style.height='min(calc((100% - '+(count-1)*4+'px) / '+Math.min(count,4)+'),calc((100cqw - '+(len*3+1)+'px) / '+len+' + 4px))';
-   if(len>4){wrap.style.height='calc((100% - '+(count-1)*4+'px) / '+Math.min(count,4)+')';wrap.classList.add('longStrip')}
-   grid.append(wrap)
-  }
   const weights=pieces.map(x=>Math.max(1,cutTokens(x).length)),totalWeight=weights.reduce((a,b)=>a+b,0);
   let offset=0;
   pieces.forEach((piece,j)=>{
@@ -7370,15 +7407,11 @@ function draw(){
    const b=document.createElement('button'),ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg'),im=document.createElementNS(ns,'image');
    v.setAttribute('viewBox',[x,y,w,h].join(' '));v.setAttribute('preserveAspectRatio','xMidYMid slice');v.style.overflow='hidden';
    im.setAttribute('width',1254);im.setAttribute('height',1254);im.setAttribute('href',pack.pages[page]);v.append(im);b.append(v);
-   if(groupedSizes&&Math.abs(w/h-1)>.04){
-    b.style.aspectRatio=w+' / '+h;
-    b.style.maxWidth='calc((100% - '+(len-1)*3+'px) / '+len+')';
-    v.style.width='100%';v.style.aspectRatio=w+' / '+h;
-    v.setAttribute('preserveAspectRatio','xMidYMid meet')
-   }
+   if(Math.abs(w/h-1)>.04)v.setAttribute('preserveAspectRatio','xMidYMid meet');
+   b.dataset.index=idx;b.dataset.sentence=subs.length?n+1:r.n;
    b.dataset.no=i+1;b.dataset.from=offset/totalWeight;offset+=weights[j];b.dataset.to=offset/totalWeight;
    b.type='button';b.setAttribute('aria-label','放大第 '+(i+1)+' 组第 '+(j+1)+' 张图片');b.setAttribute('aria-haspopup','dialog');
-   b.onclick=()=>showZoom(v);wrap.append(b)
+   b.onclick=()=>showZoom(v);grid.append(b)
   });
   if(en||(zh&&p.zh)){
    const line=document.createElement('button');line.dataset.no=i+1;
@@ -7388,6 +7421,7 @@ function draw(){
   }
   start+=len
  });
+ setPage(pageIndex);
  if(wholePicture&&zh){const line=document.createElement('div');line.textContent=String(subs[current]?.text||'').split('\n').filter(t=>/[一-鿿]/.test(t)).join(' ')||(subs[current]?._learning?.chunks||[]).map(p=>p.zh).filter(Boolean).join(' ');el('Text').append(line)}mark(selected)
 }
 const seekBar=el('Seek');let dragging=false;
@@ -7563,7 +7597,7 @@ el('RangeForm').onsubmit=event=>{
  const caption='第'+from+'–'+to+'句 · '+batch.length+'句';
  const prompt=[
  '继续为我的英语网页「看图说话」实际生成插画，交付可下载的看图说话_'+String(from).padStart(3,'0')+(only?'':'-'+String(to).padStart(3,'0'))+'.zip。不要仅给提示词。',
- '下列每行是字幕数据，首项为原句编号，后续每项是我手动定好的一个配图片段。原样保留，按整句语境每项一幅图，不得自行细分、合并或改写。生动夸张的彩色3D漫画，人物连贯，无文字字母水印。按顺序每9格生成一张正方形3×3九宫格，末页补空，检查格线和顺序。',
+ '下列每行是字幕数据，首项为原句编号，后续每项是我手动定好的一个配图片段。原样保留，按整句语境每项一幅图，不得自行细分、合并或改写。生动夸张的彩色3D漫画，人物连贯，无文字字母水印。按顺序从左到右紧挨排列，不按语块换行。每张底图最多9格，按正方形3×3九宫格打包，第10格起另开一张，末页补空。检查格线和顺序。网页显示时自动隐藏空格、每9张分页并在每张小图右上角标注原句号，图中无需画编号。',
  '用代码打包，ZIP_STORED无压缩，首个且唯一文件为根目录pictures.json，UTF-8无BOM。格式示例（按实际内容替换）',
  JSON.stringify({version:1,pages:{[id+'a']:'data:image/webp;base64,...'},rows:[{n:from,parts:[{en:batch[0][1]}],cells:[[id+'a',5,5,408,408]]}]}),
  '每页用唯一键名以'+id+'开头，值为整页真实WebP数据URI。每句对应一条row，n为原编号，parts是原英文语块对象数组，cells与其逐项对应为[页键,x,y,宽,高]，坐标按整页1254×1254换算，避开边线。验证每句格数和ZIP可读取后交付。',
