@@ -276,11 +276,10 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 #chunkList .word-en{font-size:clamp(17px,4.7vw,20px);font-weight:700;line-height:1.35;color:#182e47}
 #chunkList .chunk-ipa{font-size:14px;color:#586b81;margin-top:7px;line-height:1.45}
 #chunkList .word-zh,#chunkList .chunk-zh{margin-top:9px;line-height:1.45;font-size:16px}
-#chunkList .word-zh.glosses{font-size:13px;color:#516882;gap:4px 7px}
-#chunkList .chunk-grammar{font-size:14px;line-height:1.55;margin-top:7px;color:#365775;white-space:pre-wrap;overflow-wrap:anywhere}
-#chunkList.hide-zh .chunk-grammar{display:none}
-#chunkList .chunk-legacy{font-size:13px;color:#385b7c;margin:1px 0 6px;max-width:100%;min-width:0}
-#chunkList .chunk-legacy summary{cursor:pointer;line-height:2}
+#chunkList .word-zh.glosses{font-size:14px;color:#365775;gap:6px 12px;padding-top:7px;border-top:1px solid #dbe5ee}
+#chunkList .glosses .word-unit{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+#chunkList .gloss-key{font-weight:600;color:#215e9b}
+#chunkList.hide-en .gloss-key{display:none}
 #chunkList .chunk-time{margin-top:12px;font-size:clamp(11px,3.1vw,13px);font-variant-numeric:tabular-nums;color:#5b6d82}
 #chunkList .chunk-actions{
  grid-column:2;grid-row:1/3;
@@ -6212,13 +6211,15 @@ function mergeLearningNext(i=learningIndex){
 }
 // AI results are staged per object, never by the current playback position.
 const queryBuffers=new WeakMap();
-function chunkQueryPrompt(en){
+function chunkQueryPrompt(en,cue){
  return [
-  '请只分析下方这一个英语语块，不拆分。仅输出一个可复制的 text 代码框，框内按下面三行填写，不要加其他内容。',
-  '美式音标：/自然语流中的美式 IPA，标注重音/',
-  '中文：用简洁自然的中文翻译整个语块',
-  '语法：【'+en+'】用一两句中文说明结构、关键搭配和在句中的作用。缺少上下文时只说明可以确定的用法。',
-  '语法行开头的【】和其中的英文请原样保留，供网页核对。以下是待分析的数据：'+JSON.stringify(en)
+  '请只翻译目标英语语块。结合原句理解词义，原句只供参考。只输出一个 text 代码框，框内严格写三行，不加其他说明。',
+  '美式音标：/整个语块的自然美式 IPA，标注重音/',
+  '中文：整个语块在原句中的自然中文意思',
+  '逐词翻译：英文词=中文义；英文词=中文义',
+  '第三行按目标语块的英文原序逐词列出，每个词单独对应简短的语境中文义。固定搭配也逐词列出，整体意思放在第二行。保留大小写、缩写、连字符、数字和重复词，不遗漏小词，不合并，不解释句子结构。没有直接译法的词可写“不单独译”。',
+  ...(cue?['原句（仅供参考）：'+JSON.stringify(learningEnglish(cue))]:[]),
+  '目标语块：'+JSON.stringify(en)
  ].join('\n');
 }
 function readChunkAnswer(raw,en){
@@ -6240,35 +6241,27 @@ function readChunkAnswer(raw,en){
   if(values.length>=4&&!/^(?:(?:美式|美国)?(?:音标|IPA)\s*[：:]|[/\[])/i.test(values[0])){
    english=values.shift().replace(/^(?:原语块英文|语块|英文)\s*[：:]\s*/,'');
   }
-  if(values.length<3)bad('请粘贴包含美式音标、中文和语法的完整回答。');
+  if(values.length<3)bad('请粘贴包含美式音标、语块中文和逐词翻译的完整回答。');
   [ipa,zh]=values;
   last=values.slice(2).join('\n');
-  if(/\n(?:美式音标|音标|中文|语法)\s*[：:]/.test(last))bad('请一次只粘贴一个语块的回答。');
+  if(/\n(?:美式音标|音标|中文|逐词翻译)\s*[：:]/.test(last))bad('请一次只粘贴一个语块的回答。');
  }
  if(english&&norm(english)!==norm(en))mismatch();
  ipa=ipa.replace(/^(?:美式|美国)?(?:IPA|音标)(?:\s*[（(]IPA[）)])?\s*[：:]\s*/i,'').trim();
- zh=zh.replace(/^中文(?:翻译|意思|释义|含义|义)?\s*[：:]\s*/,'').trim();
+ zh=zh.replace(/^(?:整个|整)?(?:语块)?中文(?:翻译|意思|释义|含义|义)?\s*[：:]\s*/,'').trim();
  if(!ipa||!/[a-zA-Z\u00c0-\u02af]/.test(ipa)||!/[\u3400-\u9fff]/.test(zh))bad('缺少有效的美式音标或中文意思。');
- // Keep accepting earlier word-by-word answers without replacing grammar.
- const labelled=/^语法(?:分析|说明|讲解|解析|结构|要点)?\s*[：:]/;
- if(!labelled.test(last)&&(/^(?:逐词|逐字)/.test(last)||/^[a-zA-Z][^；;\n=＝]*[=＝]/.test(last))){
-  const gloss=last.replace(/^逐[词字](?:对应)?(?:翻译|释义)\s*[：:]\s*/,'');
-  const words=gloss.split(/[;；]/).map(t=>t.trim()).filter(Boolean).map(t=>{
-   const match=t.match(/^(.+?)\s*[=＝:：]\s*(.+)$/);
-   if(!match||!match[1].trim()||!match[2].trim())bad('请检查逐词翻译格式。');
-   return {en:match[1].trim(),zh:match[2].trim()};
-  });
-  if(!words.length||norm(words.map(w=>w.en).join(' '))!==norm(en))mismatch();
-  return {ipa,zh,words};
- }
- let grammar=last.replace(labelled,'').trim();
- const marker=grammar.match(/^【([^】]+)】\s*[：:]?\s*/);
- if(marker){
-  if(norm(marker[1])!==norm(en))mismatch();
-  grammar=grammar.slice(marker[0].length).trim();
- }
- if(!/[\u3400-\u9fff]/.test(grammar))bad('缺少语法说明，请检查后再绑定。');
- return {ipa,zh,grammar};
+ const gloss=last.replace(/^逐[词字](?:对应)?(?:翻译|释义|中文|意思)?\s*[：:]\s*/,'');
+ if(/^语法/.test(gloss))bad('请重新点 AI 获取逐词翻译，再粘贴绑定。');
+ const words=gloss.split(/[;；\n]/).map(t=>t.trim()).filter(Boolean).map(t=>{
+  const match=t.match(/^(.+?)\s*[=＝:：]\s*(.+)$/);
+  if(!match||!match[1].trim()||!match[2].trim())bad('逐词翻译请用「英文词=中文义」，用分号隔开。');
+  return {en:match[1].trim(),zh:match[2].trim()};
+ });
+ const tokens=cutTokens({en}).filter(t=>norm(t));
+ if(!words.length||norm(words.map(w=>w.en).join(' '))!==norm(en))mismatch();
+ if(words.length!==tokens.length||words.some((w,j)=>norm(w.en)!==norm(tokens[j])))
+  bad('请按原顺序为每个英文单词单独填写中文意思，不要合并。');
+ return {ipa,zh,words};
 }
 function closeChunkChoices(except){
  for(const m of document.querySelectorAll('#chunkList .chunk-choices:not([hidden])')){
@@ -6317,7 +6310,7 @@ function chunkTopTools(row,cue,p,i,panel,soundButton){
   choices.hidden=!choices.hidden;ai.setAttribute('aria-expanded',String(!choices.hidden));
   if(!choices.hidden){
    note.textContent='';
-   const question=chunkQueryPrompt(english());
+   const question=chunkQueryPrompt(english(),cue);
    for(const a of choices.children)a.href=a.dataset.base+encodeURIComponent(question);
    choices.scrollIntoView({block:'nearest',inline:'nearest'});
   }
@@ -6327,7 +6320,7 @@ function chunkTopTools(row,cue,p,i,panel,soundButton){
   link.target='_blank';link.rel='noopener noreferrer';link.dataset.base=base;
   link.onclick=event=>{
    if(!valid()||!english()){event.preventDefault();return}
-   const question=chunkQueryPrompt(english());
+   const question=chunkQueryPrompt(english(),cue);
    link.href=base+encodeURIComponent(question);
    const copied=()=>{if(top.isConnected)note.textContent='提问已复制。若未自动带入，请在'+name+'粘贴。'};
    const manual=()=>{
@@ -6368,7 +6361,7 @@ function chunkTopTools(row,cue,p,i,panel,soundButton){
   if(chunkPanel?.part===p&&chunkPanel.mode==='edit'){
    const f=row.querySelector('[data-field=en]');
    if(!f?.value.trim()){note.textContent='请先填写英文。';return}
-   const extra=data.words?['gloss',data.words.map(w=>w.en+'='+w.zh).join('；')]:['grammar',data.grammar];
+   const extra=['gloss',data.words.map(w=>w.en+'='+w.zh).join('；')];
    for(const [key,v] of [['ipa',data.ipa],['zh',data.zh],extra]){
     const field=row.querySelector('[data-field="'+key+'"]');field.value=v;field.oninput();
    }
@@ -6378,7 +6371,7 @@ function chunkTopTools(row,cue,p,i,panel,soundButton){
    Object.assign(p,data);
    if(chunkDrafts.has(p)){
     const d=chunkDrafts.get(p),fresh=chunkFields(p);
-    for(const k of ['ipa','zh',data.words?'gloss':'grammar'])d[k]=fresh[k];
+    for(const k of ['ipa','zh','gloss'])d[k]=fresh[k];
    }
   }
   queryBuffers.delete(p);saveSubtitlesNow();renderLearning(true);
@@ -6403,19 +6396,15 @@ function renderChunkPanel(main,p,i,mode){
   inputs[key]=f;if(!last)last=f;
   f.onfocus=()=>{last=f};
   const size=()=>{mirror.textContent=(f.value||placeholder)+'\u200b'};
-  f.oninput=()=>{d[key]=f.value;size();if(key==='en'&&d.gloss&&d.gloss===chunkFields(p).gloss)panelMessage('改词后请核对音标、中文和语法，无法对应的旧逐词翻译会移除')};
+  f.oninput=()=>{d[key]=f.value;size();if(key==='en'&&d.gloss&&d.gloss===chunkFields(p).gloss)panelMessage('改词后请核对音标、语块中文和逐词翻译，无法对应的旧词义会移除')};
   size();
  }
  if(mode==='sound'){
   renderWordChunk(main,p,i,false);field('sound','谐音','');return;
  }
  el('div','chunk-num','语块 '+(i+1));
- field('en','英文','输入英文');field('ipa','美式音标','输入音标');field('zh','中文','输入中文');
- field('grammar','语法','输入结构、搭配和用法');
- const legacy=el('details','chunk-legacy','');
- el('summary','','逐词翻译',legacy);
+ field('en','英文','输入英文');field('ipa','美式音标','输入音标');field('zh','中文（整个语块）','输入整个语块的中文意思');
  field('gloss','逐词翻译','our=我们的；briefing=发布会');
- const glossLabel=inputs.gloss.closest('label');glossLabel.firstElementChild.hidden=true;legacy.append(glossLabel);
  const bar=el('div','edit-tools','');
  function tool(t,fn,disabled=false){
   const b=el('button','',t,bar);b.type='button';b.disabled=disabled;
@@ -6434,7 +6423,7 @@ function renderChunkPanel(main,p,i,mode){
   }
  }
  tool('复制英文',()=>copy(selected(inputs.en)||d.en));
- tool('复制全部',()=>copy([d.en,d.ipa,d.zh,d.grammar?'语法：'+d.grammar:'',d.gloss,d.sound].filter(Boolean).join('\n')));
+ tool('复制全部',()=>copy([d.en,d.ipa,d.zh,d.gloss,d.sound].filter(Boolean).join('\n')));
  tool('粘贴',async()=>{
   const f=last,a=f.selectionStart,b=f.selectionEnd;
   try{const s=await navigator.clipboard.readText();if(chunkPanel!==panel||!f.isConnected)return;
@@ -6936,25 +6925,27 @@ function renderWordChunk(b,p,i,editing){
  const add=(cls,t)=>{const e=document.createElement('div');e.className=cls;e.textContent=t;b.append(e);return e;};
  const pics=picturePieces(p);add('chunk-num','语块 '+(i+1)+(pics.length>1?' · 已细分 '+pics.length+' 张图':''));
  const units=wordUnits(p);
- function line(lang){
-  const box=add('word-line word-'+lang+(lang==='zh'&&units.length>1?' glosses':''),'');
-  units.forEach((u,j)=>{
+ function wordLine(cls,items,gloss=false){
+  const box=add('word-line '+cls,'');
+  items.forEach((u,j)=>{
    const span=document.createElement('span');span.className='word-unit';span.dataset.wordIndex=j;
-   span.textContent=units.length===1?p[lang]:u[lang];box.append(span);
+   if(gloss){
+    const key=document.createElement('span');key.className='gloss-key';key.textContent=u.en;
+    const value=document.createElement('span');value.textContent=u.zh;
+    span.append(key,value);
+   }else span.textContent=u.en;
+   box.append(span);
   });
  }
+ const tokens=cutTokens(p);
+ const aligned=tokens.length===units.length&&tokens.every((t,j)=>t.toLowerCase().replace(/[^a-z0-9]/g,'')===units[j].en.toLowerCase().replace(/[^a-z0-9]/g,''));
  if(editing){
   chunkCutWords(add('cut-words',''),p,i);
   add('cut-hint',cutHint(p)).setAttribute('aria-live','polite');
- }else line('en');
+ }else wordLine('word-en',aligned?tokens.map(en=>({en})):units);
  if(p.ipa)add('chunk-ipa',p.ipa);
- if(p.grammar){
-  add('chunk-zh',p.zh);
-  add('chunk-grammar','语法　'+p.grammar);
- }else{
-  if(units.length>1)add('chunk-zh',p.zh);
-  line('zh');
- }
+ if(p.zh)add('chunk-zh',p.zh);
+ if(units===p.words)wordLine('word-zh glosses',units,true);
  const stamp=t=>fmt(t).replace(/^00:/,'').replace(',','.');
  add('chunk-time',stamp(p.start)+' — '+stamp(p.end));
 }
@@ -6968,7 +6959,7 @@ function startLearningPart(keep=false){const r=learningRun;if(!r)return;if(!play
 function playLearning(){if(wordCut){wordCut=null;renderLearning(true);}cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={cue:learningCue,parts,position:0,completed:0,repeats:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
 function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.pausedAt!==undefined)return true;if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&(player===nativePlayerAdapter||t<p.end-.02)){r.deadline=0;if(!isPlaying()&&!mediaFinished())play();}else if(Date.now()>r.deadline){stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02&&!mediaFinished())return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
 function learningEnglish(cue){return cue.text.split('\n').filter(x=>/[a-z]/i.test(x)&&!/[\u3400-\u9fff]/.test(x)).join(' ').trim()||cue.text;}
-function learningPrompt(cue){return '请用中文分析以下英文：'+learningEnglish(cue)+'\n上一句（仅供参考）：'+(subs[current-1]?.text||'无')+'\n下一句（仅供参考）：'+(subs[current+1]?.text||'无')+'\n只输出两项：\n一、中文意思：整句自然中文翻译。\n二、语块绑定数据：按自然语流划分，不要逐词拆分。每个语块提供美式IPA音标和中文意思。第四栏按英文原序逐词对应翻译，固定搭配可合为一项，虚词说明语法作用，不遗漏英文。相邻字幕仅供理解语境，严禁将上一句或下一句纳入翻译或语块，只分析冒号后当前英文。必须使用独立的纯文本代码框（```text），第一行必须是[CHUNKS]，最后一行必须是[/CHUNKS]，不得省略。每行一个语块，用英文竖线 | 分隔四栏。英文按原句顺序完整覆盖，保留大小写和标点，不得改写。不加序号、表头或额外解释。严格按以下格式输出：\n```text\n[CHUNKS]\n英文语块 | /美式IPA音标/ | 中文意思 | 英文词=语境中文; 英文词=语境中文\n[/CHUNKS]\n```';}
+function learningPrompt(cue){return '请用中文分析以下英文：'+learningEnglish(cue)+'\n上一句（仅供参考）：'+(subs[current-1]?.text||'无')+'\n下一句（仅供参考）：'+(subs[current+1]?.text||'无')+'\n只输出两项：\n一、中文意思：整句自然中文翻译。\n二、语块绑定数据：按自然语流划分，不要逐词拆分。第二栏写美式IPA音标，第三栏写整个语块的自然中文意思。第四栏按英文原序逐词对应翻译，每个单词单独写出简短的语境中文义，固定搭配也逐词列出，保留缩写、数字和重复词，不合并、不遗漏、不讲解结构。相邻字幕仅供理解语境，严禁将上一句或下一句纳入翻译或语块，只分析冒号后当前英文。必须使用独立的纯文本代码框（```text），第一行必须是[CHUNKS]，最后一行必须是[/CHUNKS]，不得省略。每行一个语块，用英文竖线 | 分隔四栏。英文按原句顺序完整覆盖，保留大小写和标点，不得改写。不加序号、表头或额外解释。严格按以下格式输出：\n```text\n[CHUNKS]\n英文语块 | /美式IPA音标/ | 整个语块的中文意思 | 英文词=语境中文; 英文词=语境中文\n[/CHUNKS]\n```';}
 function parseLearning(text,cue){const m=text.match(/(?:\[\s*)?CHUNKS(?:\s*\])?\s*([\s\S]*?)(?:\[\s*)?\/CHUNKS(?:\s*\])?/i);const body=(m?m[1]:text.split(/\r?\n/).filter(line=>{const f=line.trim().split(/[|｜\t]/);return f.length>=2&&/[a-z]/i.test(f[0])&&!/[\u3400-\u9fff]/.test(f[0])&&/[\u3400-\u9fff]/.test(f[f.length-1]);}).join('\n')).trim();const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');let chunks=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>{const [en,...fields]=x.split(/[|｜\t]/);const ipa=fields.length>=2?fields.shift().trim():'';const zh=(fields.shift()||'').trim();return {en:en.trim(),ipa,zh,words:fields.join('|').split(/[;；]/).map(v=>{const j=v.indexOf('=');return j<0?null:{en:v.slice(0,j).trim(),zh:v.slice(j+1).trim()};}).filter(v=>v&&v.en&&v.zh)};});const valid=xs=>xs.length&&xs.every(x=>x.en&&x.zh)&&norm(xs.map(x=>x.en).join(' '))===norm(learningEnglish(cue));if(!valid(chunks)){const fields=body.split(/[|｜\t]/);const flat=[];let en=fields[0]?.trim()||'';for(let i=1;i+1<fields.length;i+=2){const ipa=fields[i].trim();let zh=fields[i+1].trim(),next='';if(!/^\/[^/]+\/$/.test(ipa))break;if(i+2<fields.length){const match=zh.match(/^(.*[\u3400-\u9fff][^a-zA-Z]*?)\s*([a-zA-Z][a-zA-Z0-9\s'’.,!?;:\-]*)$/s);if(!match)break;zh=match[1].trim();next=match[2].trim();}flat.push({en,ipa,zh});en=next;}if(valid(flat))chunks=flat;}if(!valid(chunks)){chunks=[];const fields=body.split(/[|｜\t]/);if(fields.length<2)return null;let en=fields[0].trim();for(let i=1;i<fields.length;i++){let zh=fields[i].trim(),next='';if(i<fields.length-1){const match=zh.match(/^(.*[\u3400-\u9fff][^a-zA-Z]*?)\s*([a-zA-Z][a-zA-Z0-9\s'’.,!?;:\-]*)$/s);if(!match)return null;zh=match[1].trim();next=match[2].trim();}chunks.push({en,zh});en=next;}}if(!valid(chunks))return null;const old=cue._learning?.chunks||[],total=chunks.reduce((n,x)=>n+x.en.split(/\s+/).length,0);let t=cue.start;return chunks.map((x,i)=>{const start=t;t=i===chunks.length-1?cue.end:t+(cue.end-cue.start)*x.en.split(/\s+/).length/total;const prev=old.filter(y=>y.en===x.en)[chunks.slice(0,i).filter(y=>y.en===x.en).length];return {...x,...(prev?.sound?{sound:prev.sound}:{}),...(prev?.grammar?{grammar:prev.grammar}:{}),learning:true,start:prev?.start??start,end:prev?.end??t,...(prev?.pictureParts?{pictureParts:prev.pictureParts}:{})};});}
 for(const k of ['gpt','doubao']){const el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');document.getElementById(k+'Jump').onclick=()=>{const cue=subs[current];if(!cue){status.textContent='请先选择字幕';return;}const prompt=learningPrompt(cue);navigator.clipboard?.writeText(prompt).catch(()=>{});window.open(k==='gpt'?'https://chatgpt.com/?q='+encodeURIComponent(prompt):'https://www.doubao.com/','_blank','noopener');status.textContent='复制 AI 回答后返回粘贴；豆包需先粘贴分析指令。';};document.querySelectorAll('[data-analysis="'+k+'"]').forEach(b=>b.onclick=async()=>{const cue=subs[current];if(!cue)return;const a=b.dataset.action;if(a==='paste'){try{const t=await navigator.clipboard.readText();if(subs[current]===cue){el.value=t;el.dispatchEvent(new Event('input'));}}catch{el.focus();status.textContent='请长按编辑框手动粘贴';}return;}if(a==='undo'){const prev=learningUndo.get(cue);if(prev){learningEditHistory.delete(cue);cue._learning=prev;for(const key of ["gpt","doubao"])delete document.getElementById(key+"Analysis").dataset.savedValue;learningUndo.delete(cue);el.blur();deselectLearning();syncTimeEditor(true);scheduleSubtitleSave();}return;}learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=a==='clear'?'':el.value;if(a==='save'){const chunks=parseLearning(el.value,cue);if(chunks){learningEditHistory.delete(cue);cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;status.textContent='已保存并提取 '+chunks.length+' 个语块（初始时间为估算）';}else status.textContent='分析已保存；未找到有效 CHUNKS 数据，保留原语块。';}else {cue._learning.chunks=[];learningSelected.clear();learningIndex=-1;learningEditHistory.delete(cue);document.getElementById('chunkStatus').textContent='';status.textContent='已清空分析及当前句语块';}stopLearning();scheduleSubtitleSave();el.blur();delete el.dataset.savedValue;renderLearning(true);syncTimeEditor(true);});}
 for(const k of ['gpt','doubao'])document.getElementById(k+'ChunkStart').onclick=()=>{const cue=subs[current],el=document.getElementById(k+'Analysis'),status=document.getElementById(k+'AnalysisStatus');if(!cue){status.textContent='请先选择字幕';return;}const chunks=parseLearning(el.value,cue);learningUndo.set(cue,JSON.parse(JSON.stringify(cue._learning||{})));cue._learning = cue._learning || {};cue._learning[k]=el.value;el.dataset.savedValue=el.value;if(!chunks){status.textContent='未识别有效语块或英文与原句不一致，已保存分析并保留原语块';scheduleSubtitleSave();return;}stopLearning();learningEditHistory.delete(cue);cue._learning.chunks=chunks;learningSelected.clear();learningIndex=-1;renderLearning(true);syncTimeEditor(true);scheduleSubtitleSave();status.textContent='已绑定 '+chunks.length+' 个语块（初始时间为估算，可微调）';};
