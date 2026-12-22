@@ -7922,31 +7922,34 @@ let pictureVoice=null;
 function stopPictureVoice(){
  if(!pictureVoice)return;
  pictureVoice=null;
- if(el('Notice').textContent==='正在用设备语音朗读本句')notice('');
+ if(el('Notice').textContent==='正在用设备语音朗读语块')notice('');
  window.speechSynthesis.cancel();
 }
-function playPictureSentence(r){
+function playPictureChunk(r,i,pieces){
  if(r!==pageRow||room.hidden||zoom.open)return;
- if(subs.length&&playerReady&&player){
-  stopPictureVoice();speak(-1);syncBar();return
+ if(subs.length&&current!==last){draw();return}
+ const chunk=!wholePicture&&subs[current]?._learning?.chunks?.[i];
+ const timed=chunk&&Number.isFinite(chunk.start)&&Number.isFinite(chunk.end)&&chunk.start>=0&&chunk.end>chunk.start;
+ if(timed&&playerReady&&player){
+  speak(i);syncBar();return
  }
- // A standalone picture package carries the complete English text, but no audio.
+ // Without aligned audio, read just the original group represented by the tile.
  halt();
- if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return ready();
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return notice('设备无法朗读，请加载原音并绑定语块时间。');
  if(playerReady&&player&&isPlaying())pause();
- const text=r.parts.map(p=>p.en.trim()).join(' ').replace(/ +([,.?!;:])/g,'$1');
+ const text=chunk?.en||pieces.map(p=>p.en.trim()).join(' ').replace(/ +([,.?!;:])/g,'$1');
  const voice=new SpeechSynthesisUtterance(text);
  voice.lang='en-US';voice.rate=chunkRate;
  voice.onend=()=>{
   if(pictureVoice!==voice)return;
   pictureVoice=null;
-  if(el('Notice').textContent==='正在用设备语音朗读本句')notice('')
+  if(el('Notice').textContent==='正在用设备语音朗读语块')notice('')
  };
  voice.onerror=()=>{
   if(pictureVoice!==voice)return;
   pictureVoice=null;notice('设备朗读不可用，请加载原音和字幕。')
  };
- selected=-1;mark(-1);notice('正在用设备语音朗读本句');
+ selected=i;mark(i);notice('正在用设备语音朗读语块');
  pictureVoice=voice;
  try{window.speechSynthesis.speak(voice)}catch{voice.onerror()}
 }
@@ -8003,8 +8006,8 @@ function draw(){
  grid.classList.toggle('tiles',!!r);
  el('FineOpen').textContent='细分'+(subs[current]?._learning?.chunks?.some(p=>picturePieces(p).length>1)?' · '+flatParts(subs[current]._learning.chunks).length+' 张图':'');
  el('Replace').disabled=!total;
- grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图听本句 · 长按放大 · 点文字听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
- if(wholePicture)el('Tip').textContent='按整句显示 · '+r.cells.length+' 格 · 点图听本句 · 长按放大';
+ grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图或文字听语块 · 长按图放大 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
+ if(wholePicture)el('Tip').textContent='按整句显示 · '+r.cells.length+' 格 · 点图听语块 · 长按放大';
  if(alternative){
    const candidate=alternative, cue=subs[current], button=document.createElement('button');
    button.type='button';button.textContent='查看第 '+candidate.n+' 句配图';
@@ -8018,10 +8021,10 @@ function draw(){
  if(!r)return;
  const sizes=groupedSizes||r.cells.map(()=>1),count=sizes.length;
  if(groupedSizes){
-  el('Tip').textContent=count+' 组 · '+r.cells.length+' 张图 · 点图听本句 · 长按放大'+(wholePicture?'':' · 点文字听整组');
+  el('Tip').textContent=count+' 组 · '+r.cells.length+' 张图 · 点图听语块 · 长按放大'+(wholePicture?'':' · 点文字听整组');
  }
- if(!subs.length)el('Tip').textContent='图片预览 · 点图朗读本句 · 长按放大 · '+r.cells.length+' 格';
- if(stalePictures)el('Tip').textContent='点图听本句 · 长按放大 · 细分已变，可点「继续生图」重做本句。';
+ if(!subs.length)el('Tip').textContent='图片预览 · 点图朗读语块 · 长按放大 · '+r.cells.length+' 格';
+ if(stalePictures)el('Tip').textContent='点图听语块 · 长按放大 · 细分已变，可点「继续生图」重做本句。';
  let start=0;
  sizes.forEach((len,i)=>{
   const pieces=r.parts.slice(start,start+len),p=(!wholePicture&&subs[current]?._learning?.chunks?.[i])||pieces[0];
@@ -8035,9 +8038,9 @@ function draw(){
    if(Math.abs(w/h-1)>.04)v.setAttribute('preserveAspectRatio','xMidYMid meet');
    b.dataset.index=idx;
    b.dataset.no=i+1;b.dataset.from=offset/totalWeight;offset+=weights[j];b.dataset.to=offset/totalWeight;
-   b.type='button';b.setAttribute('aria-label','第 '+(i+1)+' 组第 '+(j+1)+' 张图片，播放本句，长按放大');
-   b.title='点图从头听本句，长按放大';
-   b.onclick=()=>playPictureSentence(r);
+   b.type='button';b.setAttribute('aria-label','第 '+(i+1)+' 组第 '+(j+1)+' 张图片，播放对应语块，长按放大');
+   b.title='点图听对应语块，长按放大';
+   b.onclick=()=>playPictureChunk(r,i,pieces);
    b.onkeydown=e=>{if(e.shiftKey&&e.key==='Enter'){e.preventDefault();if(!e.repeat)showZoom(v)}};
    grid.append(b)
   });
