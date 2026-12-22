@@ -7752,7 +7752,7 @@ bindCardImport(zipInput,true,true);
 <div class="pr"><select id="picTimes" aria-label="播放次数"></select><select id="picGap" aria-label="间隔"></select></div>
 <small id="picTip"></small>
 <div class="pr" id="picTools"><button id="picFineOpen" type="button">细分</button><button id="picReplace" type="button">替换本句图片</button></div>
-<div class="pr" id="picActions"><button type="button" id="picGenerate" class="prime">继续生图</button><button id="picImport" aria-label="导入看图说话 ZIP">导入图片包</button><button id="picExport">导出图片包</button><input type="file" hidden id="picFile" accept=".zip,application/zip"></div>
+<div class="pr" id="picActions"><button type="button" id="picGenerate" class="prime">继续生图</button><button id="picImport" aria-label="导入看图说话 ZIP">导入图片包</button><button id="picExport">导出图片包</button><input type="file" hidden id="picFile" multiple accept=".zip,application/zip"></div>
 <details id="picBackup" hidden><summary id="picSummary"></summary><textarea id="picPrompt" readonly></textarea><button id="picCopy">复制生图指令</button></details>
 <small id="picMsg" role="status"></small>
 </section></div>
@@ -7943,7 +7943,7 @@ function draw(){
    button.style.cssText='aspect-ratio:auto;height:auto;padding:10px;background:#d9eefc;color:#145180';
    box.append(document.createElement('br'),button);grid.append(box)
  }
- if(!r&&!alternative&&!pack.rows.length)el('Tip').textContent='点击下方「导入图片包」选择 ZIP，无需解压。';
+ if(!r&&!alternative&&!pack.rows.length)el('Tip').textContent='点击下方「导入图片包」选择 ZIP，可多选，无需解压。';
  if(!r)return;
  const sizes=groupedSizes||r.cells.map(()=>1),count=sizes.length;
  if(groupedSizes){
@@ -8193,7 +8193,7 @@ function pictureStatus(t){
  status.hidden=false;status.textContent='看图说话 · '+t
 }
 let replaceTarget=null;
-function choosePictureZip(){replaceTarget=null;el('File').click()}
+function choosePictureZip(){replaceTarget=null;el('File').multiple=true;el('File').click()}
 el('Replace').onclick=()=>{
  halt();stopLearning();pauseForChunkEdit();
  const cue=subs[current],parts=cue?._learning?.chunks||[],r=pack.rows[preview];
@@ -8201,7 +8201,7 @@ el('Replace').onclick=()=>{
  const text=parts.length?full(parts):cue?norm(learningEnglish(cue)):r&&full(r.parts);
  if(!n||!text)return notice('请先选择有英文的句子');
  replaceTarget={n,text,desired:parts.length?key(flatParts(parts)):r?key(r.parts):'',enforce:parts.some(p=>picturePieces(p).length>1)};
- notice('请选择包含第 '+n+' 句的 ZIP，只替换这一句。');el('File').click()
+ notice('请选择包含第 '+n+' 句的 ZIP，只替换这一句。');el('File').multiple=false;el('File').click()
 };
 function savePictureZip(){
  if(!pack.rows.length)return pictureStatus('暂无图片，请先导入图片包');
@@ -8212,10 +8212,8 @@ function savePictureZip(){
 el('Import').onclick=el('MainImport').onclick=choosePictureZip;
 el('Export').onclick=el('MainExport').onclick=savePictureZip;
 loaded.then(()=>{el('MainExport').disabled=false});
-el('File').onchange=async e=>{
- const target=replaceTarget;replaceTarget=null;
- const f=e.target.files[0];if(!f)return;e.target.value='';pictureStatus('正在导入…');
- try{await loaded;const a=await f.arrayBuffer(),d=new DataView(a),u=i=>d.getUint16(i,true),l=i=>d.getUint32(i,true),dec=new TextDecoder();
+async function readPictureZip(f,target){
+ const a=await f.arrayBuffer(),d=new DataView(a),u=i=>d.getUint16(i,true),l=i=>d.getUint32(i,true),dec=new TextDecoder();
  if(l(0)!==0x04034b50||dec.decode(a.slice(30,30+u(26)))!=='pictures.json'||u(8)!==0)throw Error('请使用看图说话原始 ZIP 包');
  const s=30+u(26)+u(28),p=JSON.parse(dec.decode(a.slice(s,s+l(18))));
  if(target&&Array.isArray(p?.rows)){
@@ -8227,12 +8225,37 @@ el('File').onchange=async e=>{
    try{await test.decode()}catch{throw Error('图片无法打开，原图保留')}
   }
  }
- const imported=merge(p,target);
- if(target&&!subs.length)preview=Math.max(0,pack.rows.indexOf(imported[0]));
- if(!room.hidden)draw();
- let t=target?'仅替换第 '+target.n+' 句 · '+imported[0].cells.length+' 张图':'导入成功 · '+imported.length+' 条 / '+imported.reduce((n,r)=>n+r.cells.length,0)+' 格';
- try{await cache(true)}catch{t+=' · 浏览器未能保存，请保留 ZIP'}pictureStatus(t);if(!room.hidden)notice(t)
- }catch(err){pictureStatus('导入失败 · '+err.message);if(!room.hidden)notice(err.message)}
+ return merge(p,target)
+}
+el('File').onchange=async e=>{
+ const target=replaceTarget;replaceTarget=null;
+ const files=Array.from(e.target.files);e.target.value='';
+ if(!files.length)return;
+ const buttons=['Import','MainImport','Replace','Export','MainExport'].map(el);
+ buttons.forEach(b=>b.disabled=true);
+ const failed=[];let done=0,first;
+ try{
+  await loaded;
+  for(const [i,file] of files.entries()){
+   pictureStatus('正在导入 '+(i+1)+' / '+files.length+' · '+file.name);
+   try{
+    const rows=await readPictureZip(file,target);
+    if(!done)first=rows;
+    done++;
+   }catch(err){failed.push(file.name+'（'+err.message+'）')}
+  }
+  let t;
+  if(done){
+   if(target&&!subs.length)preview=Math.max(0,pack.rows.indexOf(first[0]));
+   t=target?'仅替换第 '+target.n+' 句 · '+first[0].cells.length+' 张图':
+     files.length===1?'导入成功 · '+first.length+' 条 / '+first.reduce((n,r)=>n+r.cells.length,0)+' 格':
+     '已导入 '+done+' / '+files.length+' 个包 · 现有 '+pack.rows.length+' 条';
+   try{await cache(true)}catch{t+=' · 浏览器未能保存，请保留 ZIP'}
+   if(!room.hidden)draw()
+  }else t='导入失败';
+  if(failed.length)t+=' · 未导入 '+failed.join('、');
+  pictureStatus(t);if(!room.hidden)notice(t)
+ }finally{buttons.forEach(b=>b.disabled=false)}
 }
 })();
 </script>
