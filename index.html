@@ -7629,7 +7629,7 @@ bindCardImport(zipInput,true,true);
 #picZoomClose{display:block;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:zoom-out;touch-action:manipulation}
 #picZoomClose svg{display:block;width:100%;height:100%;pointer-events:none}
 #picZoomClose::after{content:"×";position:absolute;top:9px;right:9px;color:white;background:#102032ac;width:40px;height:40px;border-radius:50%;font:30px/40px sans-serif}
-#picGrid button:has(svg){cursor:zoom-in}
+#picGrid button:has(svg){cursor:pointer}
 </style>
 <style>
 #chunkList{overflow-anchor:none}
@@ -7790,9 +7790,16 @@ function hideZoom(){
  if(zoom.open)zoom.close();
  zoomClose.replaceChildren()
 }
-zoom.onclick=hideZoom;
+// A touch release can send its click to the newly opened dialog on mobile.
+let ignoreHoldRelease=false;
+zoom.addEventListener('pointerdown',()=>{ignoreHoldRelease=false});
+zoom.onclick=e=>{
+ if(ignoreHoldRelease&&e.detail){ignoreHoldRelease=false;return}
+ hideZoom()
+};
 zoom.oncancel=e=>{e.preventDefault();hideZoom()};
-function showZoom(svg){
+function showZoom(svg,fromHold=false){
+ ignoreHoldRelease=fromHold;
  const copy=svg.cloneNode(true);
  copy.setAttribute('preserveAspectRatio','xMidYMid meet');
  zoomClose.replaceChildren(copy);
@@ -7852,9 +7859,36 @@ function setPage(index){
 el('BackPage').onclick=()=>setPage(pageIndex-1);
 el('MorePage').onclick=()=>setPage(pageIndex+1);
 let swipe=null,swiped=false;
-grid.addEventListener("pointerdown",()=>{swiped=false});
+let heldTile=null;
+function cancelTileHold(){
+ clearTimeout(heldTile?.timer);
+ heldTile=null;
+}
+grid.addEventListener('pointerdown',e=>{
+ cancelTileHold();
+ const tile=e.target.closest('button[data-index]');
+ if(!tile||!e.isPrimary||e.button!==0){swiped=true;return}
+ swiped=false;
+ if(tile.hasPointerCapture?.(e.pointerId)===false)tile.setPointerCapture(e.pointerId);
+ const hold=heldTile={x:e.clientX,y:e.clientY,id:e.pointerId};
+ hold.timer=setTimeout(()=>{
+  cancelTileHold();
+  if(!tile.isConnected||tile.hidden||room.hidden||zoom.open||swiped)return;
+  swiped=true;swipe=null;
+  showZoom(tile.querySelector('svg'),true);
+ },500);
+});
+grid.addEventListener('pointermove',e=>{
+ if(heldTile&&heldTile.id===e.pointerId&&Math.hypot(e.clientX-heldTile.x,e.clientY-heldTile.y)>10){
+  swiped=true;cancelTileHold();
+ }
+});
+grid.addEventListener('pointerup',cancelTileHold);
+grid.addEventListener('pointercancel',()=>{swiped=true;cancelTileHold()});
+grid.addEventListener('lostpointercapture',cancelTileHold);
+grid.addEventListener('contextmenu',e=>{if(e.target.closest('button[data-index]'))e.preventDefault()});
 grid.addEventListener('touchstart',e=>{
- const t=e.touches[0];swiped=false;
+ const t=e.touches[0];swiped=e.touches.length!==1;
  swipe=pageCount>1&&e.touches.length===1?{x:t.clientX,y:t.clientY,id:t.identifier,row:pageRow}:null
 },{passive:true});
 grid.addEventListener('touchcancel',()=>swipe=null,{passive:true});
@@ -7884,7 +7918,39 @@ function mark(i,t){
   activeTile=active
  }
 }
-function halt(){if(!owned)return;stopLearning();cancelSentencePlay();if(playerReady)pause();deselectLearning();owned=false}
+let pictureVoice=null;
+function stopPictureVoice(){
+ if(!pictureVoice)return;
+ pictureVoice=null;
+ if(el('Notice').textContent==='正在用设备语音朗读本句')notice('');
+ window.speechSynthesis.cancel();
+}
+function playPictureSentence(r){
+ if(r!==pageRow||room.hidden||zoom.open)return;
+ if(subs.length&&playerReady&&player){
+  stopPictureVoice();speak(-1);syncBar();return
+ }
+ // A standalone picture package carries the complete English text, but no audio.
+ halt();
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return ready();
+ if(playerReady&&player&&isPlaying())pause();
+ const text=r.parts.map(p=>p.en.trim()).join(' ').replace(/ +([,.?!;:])/g,'$1');
+ const voice=new SpeechSynthesisUtterance(text);
+ voice.lang='en-US';voice.rate=chunkRate;
+ voice.onend=()=>{
+  if(pictureVoice!==voice)return;
+  pictureVoice=null;
+  if(el('Notice').textContent==='正在用设备语音朗读本句')notice('')
+ };
+ voice.onerror=()=>{
+  if(pictureVoice!==voice)return;
+  pictureVoice=null;notice('设备朗读不可用，请加载原音和字幕。')
+ };
+ selected=-1;mark(-1);notice('正在用设备语音朗读本句');
+ pictureVoice=voice;
+ try{window.speechSynthesis.speak(voice)}catch{voice.onerror()}
+}
+function halt(){stopPictureVoice();if(!owned)return;stopLearning();cancelSentencePlay();if(playerReady)pause();deselectLearning();owned=false}
 let noticeTimer;
 function notice(t){
  clearTimeout(noticeTimer);el('Notice').textContent=t;
@@ -7919,6 +7985,7 @@ function speak(i=-1){
  learningSelected.add(i);learningIndex=i;renderLearning(true);playLearning()
 }
 function draw(){
+ cancelTileHold();
  if(zoom.open)hideZoom();
  const r=row(),n=subs.length?current:preview,total=subs.length||pack.rows.length;last=n;
  el('Export').disabled=!pack.rows.length;el('First').disabled=!total;
@@ -7927,7 +7994,7 @@ function draw(){
  el('Prev').disabled=n<=0;el('Next').disabled=n>=total-1;
  el('En').textContent=(en?'隐藏':'显示')+'英文';el('Zh').textContent=(zh?'隐藏':'显示')+'中文';
  [...el('Modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',mode===i));
- if(r!==pageRow||n!==pageSentence){pageIndex=0;activeTile=-1}
+ if(r!==pageRow||n!==pageSentence){stopPictureVoice();pageIndex=0;activeTile=-1}
  pageRow=r;pageSentence=n;pageCount=r?Math.ceil(r.cells.length/perPage):0;
  el('Pages').hidden=pageCount<=1;
  const tip=el('Tip');
@@ -7936,8 +8003,8 @@ function draw(){
  grid.classList.toggle('tiles',!!r);
  el('FineOpen').textContent='细分'+(subs[current]?._learning?.chunks?.some(p=>picturePieces(p).length>1)?' · '+flatParts(subs[current]._learning.chunks).length+' 张图':'');
  el('Replace').disabled=!total;
- grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图放大，再点关闭 · 点文字听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
- if(wholePicture)el('Tip').textContent='按整句显示 · '+r.cells.length+' 格 · 点图放大，再点关闭';
+ grid.replaceChildren();el('Text').replaceChildren();el('Text').scrollTop=0;el('Tip').textContent=(!subs.length?'图片预览 · ':'')+(r?'点图听本句 · 长按放大 · 点文字听语块 · '+r.cells.length+' 格':'本句暂无匹配图片，请检查字幕和语块断句。');
+ if(wholePicture)el('Tip').textContent='按整句显示 · '+r.cells.length+' 格 · 点图听本句 · 长按放大';
  if(alternative){
    const candidate=alternative, cue=subs[current], button=document.createElement('button');
    button.type='button';button.textContent='查看第 '+candidate.n+' 句配图';
@@ -7951,9 +8018,10 @@ function draw(){
  if(!r)return;
  const sizes=groupedSizes||r.cells.map(()=>1),count=sizes.length;
  if(groupedSizes){
-  el('Tip').textContent=count+' 组 · '+r.cells.length+' 张图 · 点图放大'+(wholePicture?' · 按整句播放':' · 点文字听整组');
+  el('Tip').textContent=count+' 组 · '+r.cells.length+' 张图 · 点图听本句 · 长按放大'+(wholePicture?'':' · 点文字听整组');
  }
- if(stalePictures)el('Tip').textContent='当前配图与细分不同，仍显示原图。点「继续生图」可单独重做本句。';
+ if(!subs.length)el('Tip').textContent='图片预览 · 点图朗读本句 · 长按放大 · '+r.cells.length+' 格';
+ if(stalePictures)el('Tip').textContent='点图听本句 · 长按放大 · 细分已变，可点「继续生图」重做本句。';
  let start=0;
  sizes.forEach((len,i)=>{
   const pieces=r.parts.slice(start,start+len),p=(!wholePicture&&subs[current]?._learning?.chunks?.[i])||pieces[0];
@@ -7967,8 +8035,11 @@ function draw(){
    if(Math.abs(w/h-1)>.04)v.setAttribute('preserveAspectRatio','xMidYMid meet');
    b.dataset.index=idx;
    b.dataset.no=i+1;b.dataset.from=offset/totalWeight;offset+=weights[j];b.dataset.to=offset/totalWeight;
-   b.type='button';b.setAttribute('aria-label','放大第 '+(i+1)+' 组第 '+(j+1)+' 张图片');b.setAttribute('aria-haspopup','dialog');
-   b.onclick=()=>showZoom(v);grid.append(b)
+   b.type='button';b.setAttribute('aria-label','第 '+(i+1)+' 组第 '+(j+1)+' 张图片，播放本句，长按放大');
+   b.title='点图从头听本句，长按放大';
+   b.onclick=()=>playPictureSentence(r);
+   b.onkeydown=e=>{if(e.shiftKey&&e.key==='Enter'){e.preventDefault();if(!e.repeat)showZoom(v)}};
+   grid.append(b)
   });
   if(en||(zh&&p.zh)){
    const line=document.createElement('button');line.dataset.no=i+1;
@@ -8044,7 +8115,7 @@ el('Open').onclick=()=>{
  el('Times').sync();el('Gap').sync();syncBar();
  if(mode===2&&playerReady&&subs.length){stopLearning();cancelSentencePlay();pause()}room.hidden=false;selected=-1;draw();msg('已配图 '+pack.rows.length+' 条');room.scrollTop=0
 };
-el('Close').onclick=()=>{hideZoom();notice('');halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
+el('Close').onclick=()=>{cancelTileHold();hideZoom();notice('');halt();room.hidden=true;document.body.style.overflow=oldOverflow;const a=document.getElementById('sentenceAutoMode');if(a.value!==oldMode){a.value=oldMode;a.dispatchEvent(new Event('change'))}};
 setInterval(()=>{if(room.hidden||!subs.length)return;if(last!==current){selected=-1;draw()}if(!playerReady||!isPlaying())return;
  const t=now(),parts=subs[current]?._learning?.chunks||[];let i=-1;
  parts.forEach((p,j)=>{if(t>=p.start&&t<p.end)i=j});mark(wholePicture?-1:learningRun?learningIndex:i,t)
