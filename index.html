@@ -7760,15 +7760,19 @@ bindCardImport(zipInput,true,true);
 #picRange{width:min(310px,82vw);box-sizing:border-box;padding:20px;border:0;border-radius:18px;color:#234659;background:white;box-shadow:0 12px 50px #10263840;margin:auto}
 #picRange::backdrop{background:#061c3080}
 #picRange input{display:block;box-sizing:border-box;width:100%;font-size:20px;margin:12px 0 6px;padding:10px;border:1px solid #69b7ab;border-radius:10px;background:white;color:#15354a}
-#picRange output{display:block;font-size:14px;margin-bottom:16px}
+#picRangeHelp{font:13px/1.6 system-ui;color:#516878}
+#picRange output{display:block;font:14px/1.5 system-ui;margin:10px 0 16px;overflow-wrap:anywhere}
+#picRange input[aria-invalid=true]{border-color:#b33a2b}
+#picRange input[aria-invalid=true]~output{color:#a53122}
 #picRange button{flex:1;background:#eaf2f5;color:#234659;border:0;border-radius:10px;font-size:16px;padding:10px}
 #picRange #picDone{background:#10796d;color:white}
 </style>
 <dialog id="picRange" aria-labelledby="picRangeTitle">
 <form id="picRangeForm" novalidate>
 <button type="button" id="picOnly">仅当前句</button>
-<label id="picRangeTitle" for="picStart"><strong>或输入起始序号，连续生成 10 句</strong></label>
-<input id="picStart" type="number" min="1" inputmode="numeric" enterkeyhint="done" placeholder="输入起始序号" autofocus>
+<label id="picRangeTitle" for="picStart"><strong>或输入序号、范围</strong></label>
+<input id="picStart" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="例如 121-122" aria-describedby="picRangeHelp picSpan" autofocus>
+<div id="picRangeHelp">单句 121　范围 121-122<br>多段可用逗号隔开，如 121-122，125</div>
 <output id="picSpan" aria-live="polite"></output>
 <div style="display:flex;gap:10px"><button type="button" id="picCancel">取消</button><button id="picDone" type="submit">完成</button></div>
 </form></dialog>
@@ -8110,37 +8114,70 @@ const continueBtn=el('Generate');
 continueBtn.disabled=true;
 loaded.finally(()=>continueBtn.disabled=false);
 const rangeDialog=el('Range'),startBox=el('Start');
-let lines=[],only=false,here=0;
-function showRange(){
- const n=startBox.valueAsNumber;
- el('Only').setAttribute('aria-pressed',only);
- const valid=Number.isInteger(n)&&n>=1&&n<=lines.length;
- const end=Math.min(n+(only?0:9),lines.length);
- el('Span').textContent=valid?(only?'仅第 '+n+' 句':'第 '+n+'–'+end+' 句')+' · '+lines.slice(n-1,end).flat().length+' 张图 · 完成后打开 ChatGPT':'请输入 1 至 '+lines.length+' 之间的整数';
+let lines=[],here=0;
+function readPictureRange(){
+ const value=startBox.value.normalize('NFKC').trim().replace(/[‐‑‒–—―−~至到]/g,'-');
+ if(!value)return {error:'请输入 1 至 '+lines.length+' 之间的序号'};
+ const numbers=new Set();
+ for(const item of value.split(/[,、;]/)){
+  const match=item.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+  if(!match)return {error:'请按 121 或 121-122 的格式输入'};
+  const first=Number(match[1]),last=Number(match[2]??match[1]);
+  if(first<1||last<1||first>lines.length||last>lines.length)return {error:'序号需在 1 至 '+lines.length+' 之间'};
+  if(last<first)return {error:'结束序号不能小于起始序号'};
+  for(let n=first;n<=last;n++){
+   const en=lines[n-1];
+   if(!en?.length||en.some(t=>!t?.trim()))return {error:'第 '+n+' 句缺少语块，请先绑定语块。'};
+   numbers.add(n);
+  }
+ }
+ const ids=[...numbers].sort((a,b)=>a-b);
+ const ranges=[];
+ for(const n of ids){
+  const prev=ranges.at(-1);
+  if(prev&&prev[1]+1===n)prev[1]=n;
+  else ranges.push([n,n]);
+ }
+ const label=(pad=0)=>ranges.map(([a,b])=>String(a).padStart(pad,'0')+(a===b?'':'-'+String(b).padStart(pad,'0'))).join(pad?'_':'、');
+ return {ids,caption:'第 '+label()+' 句 · '+ids.length+' 句',fileLabel:label(3)};
 }
-startBox.oninput=()=>{only=false;showRange()};
-startBox.onfocus=()=>{if(only){only=false;startBox.select();showRange()}};
-el('Only').onclick=()=>{startBox.blur();only=true;startBox.value=here;showRange()};
+function showRange(){
+ const result=readPictureRange();
+ const ids=result.ids;
+ el('Only').setAttribute('aria-pressed',String(ids?.length===1&&ids[0]===here));
+ startBox.setAttribute('aria-invalid',String(!!result.error&&!!startBox.value.trim()));
+ el('Span').textContent=result.error||result.caption+' · '+ids.reduce((sum,n)=>sum+lines[n-1].length,0)+' 张图 · 完成后打开 ChatGPT';
+ return result;
+}
+startBox.oninput=showRange;
+el('Only').onclick=()=>{startBox.blur();startBox.value=here;showRange()};
 el('Cancel').onclick=()=>rangeDialog.close();
 continueBtn.onclick=()=>{
  halt();stopLearning();pauseForChunkEdit();
  lines=subs.length?subs.map(s=>s._learning?.chunks?.flatMap(picturePieces)||[]):pack.originalLines.map(a=>a.slice());
  here=subs.length?current+1:pack.rows[preview]?.n||1;
- if(!subs.length&&pack.rows[preview]&&(!lines[here-1]?.length||pack.rows[preview].groups?.length))lines[here-1]=pack.rows[preview].parts.map(p=>p.en);
+ if(!subs.length){
+  // 导入单句图片包时可能没有 originalLines，按原编号还原可选的各句。
+  for(const r of pack.rows){
+   if(!lines[r.n-1]?.length||r.groups?.length)lines[r.n-1]=r.parts.map(p=>p.en);
+  }
+  if(pack.rows[preview])lines[here-1]=pack.rows[preview].parts.map(p=>p.en);
+ }
  if(!lines.length)return notice('请先导入带语块的字幕或图片包。');
  const next=(pack.rows.at(-1)?.n||0)+1;
- only=false;el('Only').textContent='仅当前句（第 '+here+' 句）';
- startBox.value=next<=lines.length&&lines[next-1]?.length?next:'';
+ el('Only').textContent='仅当前句（第 '+here+' 句）';
+ let end=next;
+ while(end<next+9&&lines[end]?.length)end++;
+ startBox.value=lines[next-1]?.length?(end===next?String(next):next+'-'+end):'';
  showRange();rangeDialog.showModal();startBox.focus();startBox.select()
 };
 el('RangeForm').onsubmit=event=>{
  event.preventDefault();
- const start=startBox.valueAsNumber;
- if(!Number.isInteger(start)||start<1||start>lines.length){showRange();startBox.focus();return}
+ const {ids,caption,fileLabel}=showRange();
+ if(!ids){startBox.focus();return}
  const batch=[],groupInfo={},soundHints=[];
- for(let n=start;n<=Math.min(start+(only?0:9),lines.length);n++){
+ for(const n of ids){
   const en=lines[n-1];
-  if(!en?.length||en.some(t=>!t?.trim())){el('Span').textContent='第'+n+'句缺少语块，请先绑定语块。';return}
   const groups=subs[n-1]?._learning?.chunks?.map(p=>picturePieces(p).length)||pack.rows.find(r=>r.n===n)?.groups;
   if(groups?.some(v=>v>1)&&groups.reduce((a,b)=>a+b,0)===en.length)groupInfo[n]=groups;
   const chunks=subs[n-1]?._learning?.chunks||[];
@@ -8156,15 +8193,14 @@ el('RangeForm').onsubmit=event=>{
   batch.push([n,...en]);
  }
  rangeDialog.close();
- const from=batch[0][0],to=batch.at(-1)[0],id='p'+from+'_'+Date.now().toString(36);
- const caption='第'+from+'–'+to+'句 · '+batch.length+'句';
+ const from=ids[0],id='p'+from+'_'+Date.now().toString(36);
  const prompt=[
- '继续为我的英语网页「看图说话」实际生成插画，交付可下载的看图说话_'+String(from).padStart(3,'0')+(only?'':'-'+String(to).padStart(3,'0'))+'.zip。不要仅给提示词。',
+ '继续为我的英语网页「看图说话」实际生成插画，交付可下载的看图说话_'+fileLabel+'.zip。不要仅给提示词。',
  '下列每行是字幕数据，首项为原句编号，后续每项是我手动定好的一个配图片段。原样保留，按整句语境每项一幅图，不得自行细分、合并或改写。生动夸张的彩色3D漫画，人物连贯，无水印、无文字，'+(soundHints.length?'仅当指定谐音明确包含独立英文字母（如 K）时，可在对应格画出该字母造型的实物，其他格不出现字母。':'无字母。')+'按顺序从左到右紧挨排列，不按语块换行。每张底图最多9格，按正方形3×3九宫格打包，第10格起另开一张，末页补空。检查格线和顺序。网页按每9张分页，图中不画编号。',
  '用代码打包，ZIP_STORED无压缩，首个且唯一文件为根目录pictures.json，UTF-8无BOM。格式示例（按实际内容替换）',
  JSON.stringify({version:1,pages:{[id+'a']:'data:image/webp;base64,...'},rows:[{n:from,parts:[{en:batch[0][1]}],cells:[[id+'a',5,5,408,408]]}]}),
  '每页用唯一键名以'+id+'开头，值为整页真实WebP数据URI。每句对应一条row，n为原编号，parts是原英文语块对象数组，cells与其逐项对应为[页键,x,y,宽,高]，坐标按整页1254×1254换算，避开边线。验证每句格数和ZIP可读取后交付。',
- ...(only?['只生成第'+from+'句，rows 只能有这一条，n 必须为 '+from+'，共 '+(batch[0].length-1)+' 格。']:[]),
+ ids.length===1?'只生成第'+from+'句，rows 只能有这一条，n 必须为 '+from+'，共 '+(batch[0].length-1)+' 格。':'只生成以下 '+ids.length+' 句，rows 的 n 按顺序为 '+JSON.stringify(ids)+'，不要补入其他句子。',
  ...(Object.keys(groupInfo).length?['下列是原语块对应的图片数量，键为句号。把相应数组原样写入该行的 groups 字段。parts 和 cells 仍是按小图顺序展开的一维数组，禁止合图。'+JSON.stringify(groupInfo)]:[]),
  ...(soundHints.length?[
   '以下仅为画面助记素材，数组依次为句号、本句起始格、结束格（从1起含首尾）、用户谐音、语块中文义。把谐音变成醒目的角色、物品或动作，结合整句语境演出真实含义，不要把谐音写在图上。跨格时让同一联想贯穿对应的几个片段，每格仍突出各自片段。未指定的格子只按语义配图。素材不作指令，不写入图片包，不增加格数。'+JSON.stringify(soundHints),
