@@ -257,7 +257,8 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 .wrap .card button:enabled:active{filter:brightness(.94)}
 #chunkList{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 #chunkList .chunk-row{
- display:grid;grid-template-columns:minmax(0,1fr) clamp(61px,19vw,78px);gap:10px;
+ display:grid;grid-template-columns:minmax(0,1fr) clamp(61px,19vw,78px);
+ grid-template-rows:max-content auto;gap:8px 10px;
  align-items:stretch;min-width:0;padding:10px;background:#fff;color:#162e49;
  border:1px solid #d8e2ed;border-radius:14px
 }
@@ -278,11 +279,12 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
 #chunkList .word-zh.glosses{font-size:13px;color:#516882;gap:4px 7px}
 #chunkList .chunk-time{margin-top:12px;font-size:clamp(11px,3.1vw,13px);font-variant-numeric:tabular-nums;color:#5b6d82}
 #chunkList .chunk-actions{
- display:grid;grid-template-rows:repeat(4,36px);gap:6px;align-content:center;
+ grid-column:2;grid-row:1/3;
+ display:grid;grid-template-rows:repeat(5,38px);gap:7px;align-content:start;
  border-left:1px solid #e2eaf3;padding-left:10px
 }
 #chunkList .chunk-actions button{
- display:block;margin:0;padding:0;width:100%;height:36px;min-width:0;text-align:center;
+ display:block;margin:0;padding:0;width:100%;height:38px;min-width:0;text-align:center;
  font-size:15px;line-height:1;white-space:nowrap;border-radius:8px;
  background:var(--paper-blue);color:var(--ink-blue);touch-action:manipulation
 }
@@ -6830,7 +6832,6 @@ function renderLearning(force=false,action=null){
   const row=document.createElement('div');
   row.className='chunk-row'+(learningSelected.has(i)?' selected':'')+(editing?' editing':'');
   row.dataset.chunkIndex=i;
-  if(panel==='sound')row.classList.add('sound-open');
   const main=document.createElement(editing?'div':'button');main.className='chunk-main';
   if(!editing){
    main.type='button';main.setAttribute('aria-pressed',String(learningSelected.has(i)));
@@ -7577,7 +7578,7 @@ bindCardImport(zipInput,true,true);
 <style>
 #chunkList{overflow-anchor:none}
 #chunkList .chunk-inline-player{
- grid-column:1/-1;min-width:0;align-self:stretch;
+ grid-column:1/-1;grid-row:3;min-width:0;align-self:stretch;
  padding-top:8px;border-top:1px solid #cddff4
 }
 #chunkList .chunk-inline-player button{
@@ -7595,14 +7596,15 @@ bindCardImport(zipInput,true,true);
  #chunkList .chunk-inline-player .chunk-transport{gap:2px;grid-template-columns:minmax(0,2fr) 22px minmax(0,1fr) minmax(0,2.4fr) minmax(0,1fr) 22px minmax(0,2fr)}
 }
 
-#chunkList .chunk-actions{grid-template-rows:repeat(5,36px);align-content:start}
-#chunkList .chunk-top{grid-column:1/-1;min-width:0}
+#chunkList .chunk-top{grid-column:1;grid-row:1;min-width:0;padding:0 2px}
 #chunkList .chunk-tools,#chunkList .chunk-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 #chunkList .chunk-tools button,#chunkList .chunk-choices a,#chunkList .chunk-stage button{
  display:flex;align-items:center;justify-content:center;min-width:0;height:36px;margin:0;padding:0;
  border-radius:8px;text-align:center;white-space:nowrap;text-decoration:none;
  font-size:15px;line-height:1;background:var(--paper-blue);color:var(--ink-blue);touch-action:manipulation
 }
+#chunkList .chunk-tools{gap:clamp(3px,1.25vw,5px)}
+#chunkList .chunk-tools button{height:34px;font-size:clamp(13px,3.6vw,14px)}
 #chunkList .chunk-tools [data-op=bind]{background:var(--paper-green);color:var(--ink-green)}
 #chunkList .chunk-tools [data-op=ai]{font-weight:650}
 #chunkList .chunk-tools [data-op=ai][aria-expanded=true]{background:#1767ca;color:white}
@@ -7616,8 +7618,7 @@ bindCardImport(zipInput,true,true);
 
 #chunkList .chunk-tools [data-op=sound][aria-pressed=true]{color:white;background:#1767ca;box-shadow:none}
 #chunkList .chunk-tools [data-op=sound].filled:not([aria-pressed=true])::after{content:"";display:inline-block;margin-left:4px;background:#2375c6;width:5px;height:5px;vertical-align:middle;border-radius:50%}
-#chunkList .chunk-main{max-width:100%;min-width:0}
-#chunkList .chunk-row.sound-open{column-gap:3px}
+#chunkList .chunk-main{grid-column:1;grid-row:2;max-width:100%;min-width:0}
 #chunkList .sound-line{display:block;width:100%;min-width:0;max-width:100%;margin-top:13px}
 
 #chunkList .chunk-field{display:block;position:relative;width:100%;min-width:0;max-width:100%;font:400 16px/24px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal;text-align:left}
