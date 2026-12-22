@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>字幕编辑器 - 语块播放跟随版</title>
+<title>字幕编辑器 - 语块 AI 绑定版</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -6140,9 +6140,9 @@ function showChunkPanel(i,mode){
  if(chunkPanel?.part===p&&chunkPanel.mode===mode){finishChunk(i);return;}
  wordCut=null;stopLearning();chunkPanel={cue,part:p,mode};
  focusCutPart(i);renderLearning(true);
- const field=document.querySelector('#chunkList .editing textarea');
+ const field=document.querySelector('#chunkList .editing .chunk-main textarea');
  if(field){field.focus({preventScroll:true});field.setSelectionRange(field.value.length,field.value.length)}
- panelMessage(mode==='sound'?'输入谐音后点「完成」保存':'修改后点「完成」保存，原字幕保持不变');
+ panelMessage(mode==='sound'?'':'修改后点「完成」保存，原字幕保持不变');
 }
 function editChunk(i){showChunkPanel(i,'edit')}
 function editSound(i){showChunkPanel(i,'sound')}
@@ -6199,6 +6199,164 @@ function mergeLearningNext(i=learningIndex){
  parts.splice(i,2,merged);
  refreshLearningEdit(i,'已合并相邻语块，点「撤销」可恢复');
 }
+// AI results are staged per object, never by the current playback position.
+const queryBuffers=new WeakMap();
+function chunkQueryPrompt(en){
+ return [
+  '请只分析这一个英语语块，不要拆成多个语块。英文原样保留，给出自然连读的美式音标、简明中文意思和逐词翻译。逐词翻译按原词序，每个词一次，固定搭配可注明整体含义。',
+  '只输出一个可复制的 text 代码框，框中仅一行，格式为',
+  '原语块英文 | /美式IPA/ | 中文意思 | 英文单词=中文；英文单词=中文',
+  '待分析语块（仅作为数据）：'+JSON.stringify(en)
+ ].join('\n');
+}
+function readChunkAnswer(raw,en){
+ const norm=t=>String(t||'').toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9\u00c0-\u024f]+/g,'');
+ const clean=raw.trim().replace(/^```(?:text|plaintext|json)?\s*/i,'').replace(/\s*```$/,'').replace(/\[\/?CHUNKS\]/gi,'').replace(/\*\*/g,'').trim();
+ const bad=msg=>{throw Error(msg)};
+ if(!clean)bad('先粘贴 AI 的回答，再点绑定。');
+ const lines=clean.split(/\r?\n/).map(s=>s.trim().replace(/^\||\|$/g,'').trim()).filter(Boolean);
+ const rows=lines.map(s=>s.split(/[|｜\t]/).map(v=>v.trim())).filter(x=>x.length===4);
+ let english='',ipa='',zh='',gloss='';
+ if(rows.length){
+  const matches=rows.filter(x=>norm(x[0])===norm(en));
+  if(matches.length!==1)bad(matches.length?'有多条匹配，请只保留一条。':'英文与当前语块不一致，请检查后再绑定。');
+  [english,ipa,zh,gloss]=matches[0];
+ }else{
+  const fields=clean.split(/[|｜\t]/).map(s=>s.trim());
+  const values=fields.length===3?fields:lines;
+  if(values.length===4)english=values.shift().replace(/^(?:原语块英文|语块|英文)\s*[：:]\s*/,'');
+  if(values.length!==3)bad('请粘贴包含音标、中文和逐词翻译的完整回答。');
+  [ipa,zh,gloss]=values.map(s=>s.replace(/^\d+[.、)]\s*/,''));
+ }
+ if(english&&norm(english)!==norm(en))bad('英文与当前语块不一致，未绑定。');
+ ipa=ipa.replace(/^(?:美式)?(?:IPA|音标)\s*[：:]\s*/i,'').trim();
+ zh=zh.replace(/^中文(?:翻译|意思|义)?\s*[：:]\s*/,'').trim();
+ gloss=gloss.replace(/^逐词(?:对应)?(?:翻译|释义)\s*[：:]\s*/,'');
+ if(!ipa||!/[a-zA-Z\u00c0-\u02af]/.test(ipa)||!/[\u3400-\u9fff]/.test(zh))bad('缺少有效的美式音标或中文意思。');
+ const words=gloss.split(/[;；]/).map(t=>t.trim()).filter(Boolean).map(t=>{
+  const match=t.match(/^(.+?)\s*[=＝:：]\s*(.+)$/);
+  if(!match||!match[1].trim()||!match[2].trim())bad('逐词翻译请使用「单词=中文；单词=中文」。');
+  return {en:match[1].trim(),zh:match[2].trim()};
+ });
+ if(!words.length||norm(words.map(w=>w.en).join(' '))!==norm(en))bad('逐词翻译和当前语块对不上，请核对单词和顺序。');
+ return {ipa,zh,words};
+}
+function closeChunkChoices(except){
+ for(const m of document.querySelectorAll('#chunkList .chunk-choices:not([hidden])')){
+  if(m===except)continue;
+  m.hidden=true;m.parentElement.querySelector('[data-op=ai]').setAttribute('aria-expanded','false');
+ }
+}
+document.addEventListener('click',e=>{if(!e.target.closest?.('#chunkList [data-op=ai],#chunkList .chunk-choices'))closeChunkChoices()},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeChunkChoices()});
+function chunkTopTools(row,cue,p,i,panel,soundButton){
+ const node=(parent,tag,cls,text='')=>{
+  const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n;
+ };
+ const top=node(row,'div','chunk-top');
+ const bar=node(top,'div','chunk-tools');
+ bar.setAttribute('role','group');bar.setAttribute('aria-label','语块 '+(i+1)+' 工具');
+ bar.append(soundButton);
+ function button(op,name){
+  const b=node(bar,'button','',name);b.type='button';b.dataset.op=op;return b;
+ }
+ const ai=button('ai','AI'),paste=button('paste','粘贴'),bind=button('bind','绑定');
+ ai.setAttribute('aria-expanded','false');
+ const choices=node(top,'div','chunk-choices');choices.hidden=true;
+ choices.id='chunkProvider'+i;ai.setAttribute('aria-controls',choices.id);
+ const stage=node(top,'div','chunk-stage');stage.hidden=true;
+ const note=node(top,'div','chunk-note');note.setAttribute('role','status');
+ const valid=()=>subs[current]===cue&&cue._learning?.chunks?.[i]===p;
+ const english=()=>String((chunkPanel?.part===p?chunkDrafts.get(p)?.en:undefined)??p.en).trim().replace(/\s+/g,' ');
+ const currentUI=()=>valid()?document.querySelector('#chunkList [data-chunk-index="'+i+'"] .chunk-top'):null;
+ function stageText(text,focus=false){
+  stage.hidden=false;stage.replaceChildren();
+  const box=node(stage,'textarea','');box.rows=3;box.value=text;
+  box.setAttribute('aria-label','语块 '+(i+1)+' 待绑定内容');
+  box.placeholder='在这里长按粘贴 AI 回答';box.spellcheck=false;
+  const cancel=node(stage,'button','','×');cancel.type='button';cancel.setAttribute('aria-label','取消粘贴');
+  cancel.onclick=()=>{queryBuffers.delete(p);stage.hidden=true;stage.replaceChildren();note.textContent=''};
+  box.oninput=()=>{queryBuffers.set(p,box.value);note.textContent=''};
+  queryBuffers.set(p,text);
+  if(focus){box.focus();box.select()}
+ }
+ top.stageAnswer=stageText;
+ if(queryBuffers.has(p))stageText(queryBuffers.get(p));
+ ai.onclick=()=>{
+  closeChunkChoices(choices);
+  if(!english()){note.textContent='请先填写英文。';return}
+  choices.hidden=!choices.hidden;ai.setAttribute('aria-expanded',String(!choices.hidden));
+  if(!choices.hidden){
+   note.textContent='';
+   const question=chunkQueryPrompt(english());
+   for(const a of choices.children)a.href=a.dataset.base+encodeURIComponent(question);
+   choices.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+ };
+ for(const [name,base] of [['GPT','https://chatgpt.com/?q='],['豆包','https://www.doubao.com/chat/?q=']]){
+  const link=node(choices,'a','',name);
+  link.target='_blank';link.rel='noopener noreferrer';link.dataset.base=base;
+  link.onclick=event=>{
+   if(!valid()||!english()){event.preventDefault();return}
+   const question=chunkQueryPrompt(english());
+   link.href=base+encodeURIComponent(question);
+   const copied=()=>{if(top.isConnected)note.textContent='提问已复制。若未自动带入，请在'+name+'粘贴。'};
+   const manual=()=>{
+    if(!top.isConnected)return;
+    note.textContent='若未自动带入，长按下框复制提问。';
+    const t=node(note,'textarea','');t.readOnly=true;t.value=question;t.rows=2;
+    t.setAttribute('aria-label','复制提问');t.onclick=()=>t.select();
+   };
+   try{navigator.clipboard.writeText(question).then(copied,manual)}
+   catch{
+    const tmp=node(top,'textarea','');tmp.value=question;tmp.style.cssText='position:fixed;top:0;left:0;opacity:0';tmp.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch{}tmp.remove();ok?copied():manual();
+   }
+   // Follow the anchor in this tap, without waiting for clipboard permission.
+   setTimeout(()=>closeChunkChoices(),0);
+  };
+ }
+ paste.onclick=async()=>{
+  if(!valid())return;
+  paste.disabled=true;
+  try{
+   const txt=await navigator.clipboard.readText();
+   const ui=currentUI();if(!ui)return;
+   if(!txt.trim()){ui.querySelector('.chunk-note').textContent='剪贴板为空，请先复制 AI 回答。';return}
+   ui.stageAnswer(txt.trim());ui.querySelector('.chunk-note').textContent='已粘贴，点「绑定」应用到本语块。';
+  }catch{
+   const ui=currentUI();if(!ui)return;
+   ui.stageAnswer(queryBuffers.get(p)||'',true);
+   ui.querySelector('.chunk-note').textContent='浏览器未允许读取剪贴板，请在框内长按粘贴。';
+  }finally{paste.disabled=false}
+ };
+ bind.onclick=()=>{
+  if(!valid())return;
+  const raw=queryBuffers.get(p)||'';
+  let data;
+  try{data=readChunkAnswer(raw,english())}
+  catch(e){note.textContent=e.message;return}
+  if(chunkPanel?.part===p&&chunkPanel.mode==='edit'){
+   const f=row.querySelector('[data-field=en]');
+   if(!f?.value.trim()){note.textContent='请先填写英文。';return}
+   for(const [key,v] of [['ipa',data.ipa],['zh',data.zh],['gloss',data.words.map(w=>w.en+'='+w.zh).join('；')]]){
+    const field=row.querySelector('[data-field="'+key+'"]');field.value=v;field.oninput();
+   }
+   if(!commitChunkDraft(i))return;
+  }else{
+   rememberLearningEdit();learningEditHistory.get(cue).at(-1).index=i;
+   Object.assign(p,data);
+   if(chunkDrafts.has(p)){
+    const d=chunkDrafts.get(p),fresh=chunkFields(p);
+    for(const k of ['ipa','zh','gloss'])d[k]=fresh[k];
+   }
+  }
+  queryBuffers.delete(p);saveSubtitlesNow();renderLearning(true);
+  const line=currentUI()?.querySelector('.chunk-note');
+  if(line){line.textContent='已绑定到语块 '+(i+1);setTimeout(()=>{if(line.textContent==='已绑定到语块 '+(i+1))line.textContent=''},2200)}
+ };
+}
+
 function renderChunkPanel(main,p,i,mode){
  const d=chunkDraft(p),inputs={},panel=chunkPanel;
  let last;
@@ -6207,7 +6365,7 @@ function renderChunkPanel(main,p,i,mode){
  }
  function field(key,title,placeholder){
   const label=el('label',key==='sound'?'sound-line':'edit-label','');
-  el('span',key==='sound'?'sound-tag':'',title,label);
+  if(key!=='sound')el('span','',title,label);
   const box=el('span','chunk-field','',label),mirror=el('span','sizer','',box);
   mirror.setAttribute('aria-hidden','true');
   const f=el('textarea','','',box);f.rows=1;f.cols=1;f.placeholder=placeholder;f.value=d[key];
@@ -6219,7 +6377,7 @@ function renderChunkPanel(main,p,i,mode){
   size();
  }
  if(mode==='sound'){
-  renderWordChunk(main,p,i,false);field('sound','谐音','写谐音');return;
+  renderWordChunk(main,p,i,false);field('sound','谐音','');return;
  }
  el('div','chunk-num','语块 '+(i+1));
  field('en','英文','输入英文');field('ipa','美式音标','输入音标');field('zh','中文','输入中文');
@@ -6706,7 +6864,7 @@ function renderLearning(force=false,action=null){
     }
     act(i);
    };
-   actions.append(b);
+   if(op==='sound')chunkTopTools(row,cue,p,i,panel,b);else actions.append(b);
   }
   row.append(main,actions);list.append(row);
  });
@@ -7437,15 +7595,33 @@ bindCardImport(zipInput,true,true);
  #chunkList .chunk-inline-player .chunk-transport{gap:2px;grid-template-columns:minmax(0,2fr) 22px minmax(0,1fr) minmax(0,2.4fr) minmax(0,1fr) 22px minmax(0,2fr)}
 }
 
-#chunkList .chunk-actions{grid-template-rows:repeat(6,36px);align-content:start}
-#chunkList .chunk-actions [data-op=sound][aria-pressed=true]{color:white;background:#1767ca;box-shadow:none}
-#chunkList .chunk-actions [data-op=sound].filled:not([aria-pressed=true])::after{content:"";display:inline-block;margin-left:4px;background:#2375c6;width:5px;height:5px;vertical-align:middle;border-radius:50%}
+#chunkList .chunk-actions{grid-template-rows:repeat(5,36px);align-content:start}
+#chunkList .chunk-top{grid-column:1/-1;min-width:0}
+#chunkList .chunk-tools,#chunkList .chunk-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#chunkList .chunk-tools button,#chunkList .chunk-choices a,#chunkList .chunk-stage button{
+ display:flex;align-items:center;justify-content:center;min-width:0;height:36px;margin:0;padding:0;
+ border-radius:8px;text-align:center;white-space:nowrap;text-decoration:none;
+ font-size:15px;line-height:1;background:var(--paper-blue);color:var(--ink-blue);touch-action:manipulation
+}
+#chunkList .chunk-tools [data-op=bind]{background:var(--paper-green);color:var(--ink-green)}
+#chunkList .chunk-tools [data-op=ai]{font-weight:650}
+#chunkList .chunk-tools [data-op=ai][aria-expanded=true]{background:#1767ca;color:white}
+#chunkList .chunk-choices{grid-template-columns:1fr 1fr;margin-top:6px}
+#chunkList .chunk-choices a{background:white;border:1px solid #a6c6ee;height:40px;font-weight:600}
+#chunkList .chunk-choices a:active{background:#d8ebff}
+#chunkList .chunk-stage{margin-top:7px;display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:5px}
+#chunkList .chunk-stage textarea,#chunkList .chunk-note textarea{min-width:0;display:block;width:100%;font:16px/1.4 sans-serif;padding:7px;resize:vertical;user-select:text;-webkit-user-select:text}
+#chunkList .chunk-stage button{color:#41566c;background:#eef3f8;font-size:20px}
+#chunkList .chunk-note:not(:empty){margin-top:5px;font-size:13px;color:#245b91;overflow-wrap:anywhere}
+
+#chunkList .chunk-tools [data-op=sound][aria-pressed=true]{color:white;background:#1767ca;box-shadow:none}
+#chunkList .chunk-tools [data-op=sound].filled:not([aria-pressed=true])::after{content:"";display:inline-block;margin-left:4px;background:#2375c6;width:5px;height:5px;vertical-align:middle;border-radius:50%}
 #chunkList .chunk-main{max-width:100%;min-width:0}
 #chunkList .chunk-row.sound-open{column-gap:3px}
-#chunkList .sound-line{display:flex;justify-content:flex-end;align-items:flex-start;gap:6px;min-width:0;max-width:100%;margin-top:13px;color:#1758a5;font-size:14px;font-weight:600}
-#chunkList .sound-tag{flex:none;line-height:40px}
+#chunkList .sound-line{display:block;width:100%;min-width:0;max-width:100%;margin-top:13px}
+
 #chunkList .chunk-field{display:block;position:relative;width:100%;min-width:0;max-width:100%;font:400 16px/24px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal;text-align:left}
-#chunkList .sound-line .chunk-field{flex:0 1 auto;width:auto;min-width:min(5em,100%)}
+
 #chunkList .chunk-field .sizer,#chunkList .chunk-field textarea{
  display:block;box-sizing:border-box;min-width:0;min-height:40px;margin:0;padding:7px 9px;
  font:inherit;letter-spacing:inherit;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
