@@ -7157,6 +7157,14 @@ window.openWordStudy=i=>{book=activeVocabBook();entry=book?.entries[i];if(!entry
 #deck .studyTile{margin:16px 12px 22px;scroll-margin-top:108px}
 #deck .studyTile article{cursor:pointer;border:1px solid #d6e5e2;line-height:1.65;min-height:0}
 #deck .studyTile article.front{display:grid;place-items:center;min-height:clamp(180px,38vh,350px);padding:8px;text-align:center;font-size:26px;font-weight:650;color:#174c49}
+#deck .studyTile article img,.studyPhoto{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+dialog.studyPhoto{position:fixed;inset:0;margin:auto;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;padding:0;overflow:hidden;background:#101516;color:white;overscroll-behavior:none}
+dialog.studyPhoto[open]{display:grid;grid-template-rows:minmax(0,1fr) auto}
+.studyPhoto>div{position:relative;overflow:hidden;touch-action:none}
+.studyPhoto>div img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;pointer-events:none;transform-origin:center}
+.studyPhoto nav{display:flex;justify-content:center;gap:6px;padding:10px 6px calc(10px + env(safe-area-inset-bottom));background:#182122}
+.studyPhoto nav button{width:auto;min-width:0;min-height:44px;padding:6px 10px;border:0;border-radius:10px;font:600 14px sans-serif;color:white;background:#344345;touch-action:manipulation}
+.studyPhoto nav button:last-child{background:#117668}
 #deck .front img{height:clamp(205px,42vh,385px);max-height:none;object-fit:contain}
 #deck .tileCaption{display:flex;justify-content:space-between;padding:0 5px 6px;font-size:13px;color:#486b65}
 #deck .readerTop .optionsGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
@@ -7438,9 +7446,72 @@ function go(i){
  else{tile.replaceChildren();tile.flip=null}
  syncCardPlayback();stage.scrollTop=0;
 }
+function showStudyPhoto(src){
+ const box=el('dialog','',document.body);
+ box.className='studyPhoto';box.setAttribute('aria-label','查看卡片图片');
+ const area=el('div','',box),photo=el('img','',area),tools=el('nav','',box);
+ photo.alt='卡片大图';photo.draggable=false;
+ const points=new Map();
+ let scale=1,x=0,y=0;
+ const limit=(v,m)=>Math.max(-m,Math.min(m,v));
+ function draw(){
+  const w=area.clientWidth,h=area.clientHeight;
+  if(!photo.naturalWidth||!w||!h)return;
+  const fit=Math.min(w/photo.naturalWidth,h/photo.naturalHeight);
+  x=limit(x,Math.max(0,(photo.naturalWidth*fit*scale-w)/2));
+  y=limit(y,Math.max(0,(photo.naturalHeight*fit*scale-h)/2));
+  photo.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
+  reset.textContent=Math.round(scale*100)+'% · 复位';
+ }
+ function change(f,ax=0,ay=0,bx=ax,by=ay){
+  const next=Math.min(8,Math.max(1,scale*f));
+  x=bx+(x-ax)*next/scale;y=by+(y-ay)*next/scale;scale=next;draw();
+ }
+ function button(text,fn){const b=el('button',text,tools);b.type='button';b.onclick=fn;return b}
+ button('缩小',()=>change(1/1.5));
+ const reset=button('100% · 复位',()=>{scale=1;x=y=0;draw()});
+ button('放大',()=>change(1.5));
+ button('关闭',()=>box.close());
+ area.onpointerdown=e=>{
+  if(e.button!==0||points.size>=2)return;
+  area.setPointerCapture(e.pointerId);points.set(e.pointerId,[e.clientX,e.clientY]);
+ };
+ function measure(){
+  const [a,b=a]=points.values(),r=area.getBoundingClientRect();
+  return [(a[0]+b[0]-r.width)/2-r.left,(a[1]+b[1]-r.height)/2-r.top,Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))];
+ }
+ area.onpointermove=e=>{
+  if(!points.has(e.pointerId))return;
+  const [a,b,l]=measure();
+  points.set(e.pointerId,[e.clientX,e.clientY]);
+  const [u,v,n]=measure();change(n/l,a,b,u,v);
+ };
+ area.onpointerup=area.onpointercancel=area.onlostpointercapture=e=>points.delete(e.pointerId);
+ area.oncontextmenu=e=>e.preventDefault();
+ area.onwheel=e=>{e.preventDefault();change(Math.exp(-e.deltaY*.002))};
+ box.onclose=()=>{window.removeEventListener('resize',draw);box.remove()};
+ window.addEventListener('resize',draw);
+ box.showModal();photo.onload=draw;photo.src=src;
+}
+function bindStudyPhoto(img,onOpen){
+ let timer,id,x,y;
+ img.draggable=false;
+ const cancel=()=>{clearTimeout(timer);id=null};
+ img.oncontextmenu=e=>e.preventDefault();
+ img.onpointerdown=e=>{
+  cancel();if(!e.isPrimary||e.button!==0)return;
+  id=e.pointerId;x=e.clientX;y=e.clientY;
+  timer=setTimeout(()=>{
+   if(!img.isConnected||!d.open||!img.getClientRects().length)return;
+   cancel();onOpen();showStudyPhoto(img.src);
+  },450);
+ };
+ img.onpointermove=e=>{if(e.pointerId===id&&Math.hypot(e.clientX-x,e.clientY-y)>10)cancel()};
+ img.onpointerleave=img.onpointerup=img.onpointercancel=cancel;
+}
 function paint(i,back){
  let c=queue[i];tile.replaceChildren();
- let cap=el('div','',tile);cap.className='tileCaption';el('span',(i+1)+' / '+queue.length+' · '+(c.grade||'未学'),cap);el('span',back?'轻触回到正面':'轻触翻面',cap);
+ let cap=el('div','',tile);cap.className='tileCaption';el('span',(i+1)+' / '+queue.length+' · '+(c.grade||'未学'),cap);el('span',back?'轻触回到正面':c.pic?'轻触翻面 · 长按放大':'轻触翻面',cap);
 let face=el('article','',tile);if(back){el('h2',c.word,face);el('div',[c.ipa,c.meaning].filter(Boolean).join('  '),face);el('h3','① 谐音',face);el('div',c.sound||'待补充',face);let det=el('details','',face);det.open=false;el('summary','② GPT 词根解析',det);el('div',c.roots||'待补充',det);el('h3','③ 原文例句',face);let line=el('div','',face);for(let s of (c.example||'待补充').split(new RegExp('('+c.word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig')))el(s.toLowerCase()===c.word.toLowerCase()?'mark':'span',s,line);
 let fun=el('details','',face);el('summary','④ 趣味讲解',fun);
 if(c.funPic)el('img','',fun).src=c.funPic;
@@ -7450,6 +7521,7 @@ for(let [name,url] of [['趣味讲解','https://www.youtube.com/results?search_q
 }
 else{face.className='front';if(c.pic){let image=el('img','',face);image.loading='lazy';image.decoding='async';image.alt='记忆插图';image.src=c.pic}else face.textContent='暂无图片'}
 
+ for(const img of face.querySelectorAll('img'))bindStudyPhoto(img,()=>{start=null;suppress=true;setTimeout(()=>suppress=false,700)});
  tile.flip=()=>{paint(i,!back);stage.scrollTop=0};
  face.onclick=e=>{if(!e.target.closest('details,a,button')&&!getSelection().toString())tile.flip()};
 if(back){tile.append(bar(['听单词',()=>{let u=new SpeechSynthesisUtterance(c.word);u.lang='en-US';speechSynthesis.speak(u)}],['播放原句',()=>{
@@ -7559,7 +7631,7 @@ stage.addEventListener('click',e=>{if(suppress){e.preventDefault();e.stopImmedia
 turn=n=>n?go(pos+n):tile.flip?.();
 go(target?Math.max(0,queue.findIndex(c=>c.id===target)):0);
 }
-window.addEventListener('keydown',e=>{if(!d.open||!turn||!['ArrowLeft','ArrowRight',' '].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();turn(e.key===' '?0:e.key==='ArrowLeft'?-1:1)},true);
+window.addEventListener('keydown',e=>{if(document.querySelector('dialog.studyPhoto[open]')||!d.open||!turn||!['ArrowLeft','ArrowRight',' '].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();turn(e.key===' '?0:e.key==='ArrowLeft'?-1:1)},true);
 const enc=new TextEncoder(),dec=new TextDecoder(),u=n=>[n&255,n>>8&255],v=n=>[...u(n),...u(n>>>16)];
 window.pictureZipDownload=download;function download(files,name){
 let chunks=[],directory=[],off=0,len=0;
