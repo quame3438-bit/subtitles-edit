@@ -477,6 +477,7 @@ button, .filebtn, .speed-preset-steps button {touch-action:manipulation;}
     <label>播放模式
       <select id="sentenceAutoMode">
         <option value="single">本句播放</option>
+        <option value="chunk">语块播放</option>
         <option value="cut">本段播放</option>
         <option value="continuous">连续播放</option>
       </select>
@@ -1266,7 +1267,7 @@ for(const value of ["infinite",...Array.from({length:10},(_,i)=>String(i+1)),...
   $("#sentencePlayTimes").appendChild(o);
 }
 const savedSentenceAutoMode=localStorage.getItem(SENTENCE_AUTO_MODE_KEY);
-$("#sentenceAutoMode").value=["continuous","cut"].includes(savedSentenceAutoMode)?savedSentenceAutoMode:"single";
+$("#sentenceAutoMode").value=["continuous","cut","chunk"].includes(savedSentenceAutoMode)?savedSentenceAutoMode:"single";
 const savedSentenceAutoInterval=localStorage.getItem(SENTENCE_AUTO_INTERVAL_KEY);
 $("#sentenceAutoInterval").value=Array.from($("#sentenceAutoInterval").options,o=>o.value).includes(savedSentenceAutoInterval)
   ? savedSentenceAutoInterval
@@ -1289,6 +1290,7 @@ $("#sentencePlayTimes").value=["infinite","1","2","3","4","5","6","7","8","9","1
 function sentencePlaySettingSummary(){
   const mode=$("#sentenceAutoMode").value;
   const times=$("#sentencePlayTimes").value;
+  if(mode==="chunk")return `语块播放 · ${times==="infinite"?"无限重复":times+"遍"} · 间隔 ${$("#sentenceAutoInterval").selectedOptions[0].textContent}。点语块开始，播放键可重播上一个语块。`;
   if(mode==="cut")return `本段播放 · ${times==="infinite"?"无限重复":times+"遍"} · 间隔 ${$("#sentenceAutoInterval").selectedOptions[0].textContent}`;
   if(times==="infinite")return `${mode==="continuous"?"连续播放":"本句播放"} · 无限：当前句无限重复`;
   return mode==="continuous"
@@ -2406,7 +2408,7 @@ $("#importCompleteJson").onchange=async function(){
       $("#segmentAutoInterval").value=String(data.segmentAutoInterval);
       localStorage.setItem(SEGMENT_AUTO_INTERVAL_KEY,String(data.segmentAutoInterval));
     }
-    if(["single","continuous","cut"].includes(data.sentenceAutoMode)){
+    if(["single","continuous","cut","chunk"].includes(data.sentenceAutoMode)){
       const mode=$("#sentenceAutoMode");
       mode.value=data.sentenceAutoMode;
       mode.dispatchEvent(new Event("change"));
@@ -4282,7 +4284,10 @@ function updatePlayCurrentButtonState(){
   const continuous=mode==="continuous";
   const playing=sentencePausedAt===null&&isPlaying();
   const canResume=sameLockedSentence&&playSentenceMode;
-  if(mode==="cut"&&cutState?.selected.size){
+  if(mode==="chunk"||window.learningRun?.singleTap){
+    const run=window.learningRun;
+    button.textContent=!run?"播放语块":run.pausedAt===undefined?"暂停语块":"继续语块";
+  }else if(mode==="cut"&&cutState?.selected.size){
     button.textContent=cutState.run&&!cutState.run.paused?"暂停本段":"播放本段";
   }else if(canResume){
     button.textContent=playing?(continuous?"暂停连续播放":"暂停本句")
@@ -4683,6 +4688,14 @@ function handleSentencePlayClick(event, fromKeyboard=false){
   if(!playerReady||!subs[current])return;
   if(typeof learningPart==="function"&&learningPart()&&learningSelected.size){
     toggleLearning(event,fromKeyboard);
+    return;
+  }
+  if($("#sentenceAutoMode").value==="chunk"){
+    const cue=subs[current], parts=cue._learning?.chunks||[];
+    const index=Math.max(0,parts.indexOf(lastTappedChunk.get(cue)));
+    const target=$("#chunkList").children[index]?.querySelector("button.chunk-main");
+    if(parts.length&&target&&learningCue===cue) target.click();
+    else $("#chunkStatus").textContent=$("#sentenceStatus").textContent=parts.length?"请先完成语块编辑":"本句还没有语块，请先绑定语块";
     return;
   }
   if($("#sentenceAutoMode").value==="cut"){
@@ -6112,6 +6125,7 @@ $('ycTxt').onclick=()=>download('youtube-comments.txt',plain(),'text/plain;chars
 </script>
 
 <script>
+const lastTappedChunk=new WeakMap();
 var learningCue=null, learningIndex=-1, learningRun=null, learningUndo=new WeakMap(), learningSelected=new Set();
 
 var learningEditHistory=new WeakMap();
@@ -6955,16 +6969,22 @@ function updateWordHighlight(){if(!playerReady)return;const list=document.getEle
 for(const [id,cls] of [['wordHideEn','hide-en'],['wordHideZh','hide-zh']]){const el=document.getElementById(id);el.onchange=()=>document.getElementById('chunkList').classList.toggle(cls,el.checked);}
 setInterval(updateWordHighlight,60);
 
-function startLearningPart(keep=false){const r=learningRun;if(!r)return;if(!playableStart(r.parts[r.position].start)){if(r.singleTap)deselectLearning();return;}applyChunkSpeed();r.deadline=Date.now()+(player===nativePlayerAdapter?12000:2000);if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);
+function startLearningPart(keep=false){const r=learningRun;if(!r)return;
+ if(r.singleTap){
+   lastTappedChunk.set(r.cue,r.parts[0]);
+   $('#chunkStatus').textContent='语块 '+(learningIndex+1)+' · 第 '+(r.completed+1)+' / '+(r.repeats===Infinity?'∞':r.repeats)+' 遍';
+   updatePlayCurrentButtonState();
+ }
+ if(!playableStart(r.parts[r.position].start)){if(r.singleTap)deselectLearning();return;}applyChunkSpeed();r.deadline=Date.now()+(player===nativePlayerAdapter?12000:2000);if(!keep)pause();seekKeepingSentence(r.parts[r.position].start,current);
  if(player===nativePlayerAdapter&&!isPlaying())play();
 }
-function playLearning(singleTap=false){if(wordCut){wordCut=null;renderLearning(true);}cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){if(singleTap)deselectLearning();status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={singleTap,cue:learningCue,parts,position:0,completed:0,repeats:singleTap?1:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
+function playLearning(singleTap=false){if(wordCut){wordCut=null;renderLearning(true);}cancelSentencePlay();cancelSegmentPlay();if(playerReady)pause();const status=document.getElementById('chunkStatus');const indices=[...learningSelected].sort((a,b)=>a-b);if(!indices.length){status.textContent='未选中语块';return;}if(!playerReady){if(singleTap)deselectLearning();status.textContent='请先加载视频';return;}const parts=indices.map(i=>learningCue._learning.chunks[i]);const times=$('#sentencePlayTimes').value;learningRun={singleTap,cue:learningCue,parts,position:0,completed:0,repeats:times==='infinite'?Infinity:Number(times)||1,interval:(Number($('#sentenceAutoInterval').value)||0)*1000,deadline:0,resumeAt:0};sentenceCaptionLocked=true;lockedSentenceIndex=current;status.textContent='播放语块 '+indices.map(i=>i+1).join('、');document.getElementById("chunkPlay").textContent="暂停";startLearningPart();}
 function monitorLearning(t){const r=learningRun;if(!r)return false;if(r.cue!==subs[current]){stopLearning();return false;}if(r.pausedAt!==undefined)return true;if(r.resumeAt){if(Date.now()>=r.resumeAt){r.resumeAt=0;startLearningPart();}return true;}const p=r.parts[r.position];if(r.deadline){if(!(currentSourceType!=='youtube'&&$('#nativePlayer').seeking)&&t>=p.start-.12&&(player===nativePlayerAdapter||t<p.end-.02)){r.deadline=0;if(!isPlaying()&&!mediaFinished())play();}else if(Date.now()>r.deadline){if(r.singleTap)deselectLearning();else stopLearning();$('#chunkStatus').textContent='定位失败，请重新选择语块';}return true;}if(t<p.end-.02&&!mediaFinished())return true;r.position++;if(r.position===r.parts.length){r.position=0;r.completed++;}if(r.completed>=r.repeats){pause();seekKeepingSentence(p.end,current);learningRun=null;
 if(r.singleTap){
  deselectLearning();
  updateWordHighlight();
  syncTimeEditor(true);
- $('#chunkStatus').textContent='语块已播完';
+ $('#chunkStatus').textContent='语块已播完 '+r.completed+' 遍';
  return true;
 }
 document.getElementById('chunkPlay').textContent='播放';$('#chunkStatus').textContent='选中语块已播完 '+r.completed+' 遍';}else if(r.interval>0){pause();seekKeepingSentence(p.end,current);r.resumeAt=Date.now()+r.interval;}else{const next=r.parts[r.position];if(!isPlaying()||Math.abs(next.start-p.end)>.001||t>=next.end-.02)startLearningPart(isPlaying());}return true;}
@@ -6998,6 +7018,7 @@ function toggleLearning(event,fromKeyboard=false){
     run.pausedAt=Date.now();
     pause();
     button.textContent="继续播放";
+    updatePlayCurrentButtonState();
     return;
   }
   const pausedDuration=Date.now()-run.pausedAt;
@@ -7006,6 +7027,7 @@ function toggleLearning(event,fromKeyboard=false){
   else if(run.deadline)run.deadline+=pausedDuration;
   else resumeMediaWithReplay(now(),part.start,current,$("#chunkStatus"),fromKeyboard);
   button.textContent="暂停";
+  updatePlayCurrentButtonState();
 }
 for(const [id,field,dir] of [['chunkStartPlus','start',1],['chunkStartMinus','start',-1],['chunkEndPlus','end',1],['chunkEndMinus','end',-1]])document.getElementById(id).onclick=()=>{if(!learningPart()){cutState.selected.clear();cutState.target=null;cutState.textTarget=null;cutState.textBoundary=null;renderSentenceCuts();}adjustCurrentCueBoundary(field,dir);};
 function seekLearningStep(dir){
